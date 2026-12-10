@@ -1,0 +1,33 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+  html, body, video { width:100%; height:100%; margin:0; background:#000; }
+  video { display:block; object-fit:contain; }
+  button { position:absolute; right:8px; bottom:8px; width:80px; height:36px; }
+</style>
+<video id="video" preload="auto" playsinline loop src="/probe/clip.mp4"></video>
+<button id="full" type="button">Full screen</button>
+<script>
+  'use strict';
+  const video = document.getElementById('video');
+  const origin = new URLSearchParams(location.search).get('origin');
+  let started = false;
+  function send(type) {
+    const state = video.ended ? 0 : video.paused ? (started ? 2 : 5) : video.readyState < 2 ? 3 : 1;
+    parent.postMessage({type, state, currentTime:video.currentTime, duration:video.duration || 0}, origin);
+  }
+  video.addEventListener('loadeddata', () => send('ready'), {once:true});
+  video.addEventListener('playing', () => { started = true; send('sample'); });
+  for (const event of ['timeupdate', 'pause', 'waiting', 'ended']) {
+    video.addEventListener(event, () => send('sample'));
+  }
+  video.addEventListener('error', () => send('error'));
+  window.addEventListener('message', ({source, origin: sender, data}) => {
+    if (source !== parent || sender !== origin || !data) return;
+    if (data.type === 'play') video.play().catch(() => send('error'));
+    else if (data.type === 'pause') video.pause();
+    else if (data.type === 'seek') video.currentTime = data.position;
+  });
+  document.getElementById('full').onclick = () => video.requestFullscreen();
+</script>
