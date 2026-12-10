@@ -1,0 +1,71 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<style>
+  html, body, iframe { width:100%; height:100%; margin:0; border:0; padding:0; background:#000; }
+  iframe { position:absolute; inset:0; }
+</style>
+</head>
+<body>
+<iframe id="video" title="YouTube" allow="autoplay; encrypted-media; fullscreen; picture-in-picture"
+        referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
+<script>
+  'use strict';
+  const settings = __NOOR_CONFIG__;
+  const iframe = document.getElementById('video');
+  const query = new URLSearchParams({
+    enablejsapi: '1', origin: settings.origin, autoplay: '0', playsinline: '1', rel: '0',
+    fs: '1', controls: '1', hl: settings.language
+  });
+  let player;
+  let initialized = false;
+  function send(event) { NoorPlayer.postMessage(JSON.stringify(event)); }
+  function sample(eventState) {
+    if (!initialized || !player || typeof player.getPlayerState !== 'function') return;
+    try {
+      const state = Number.isInteger(eventState) ? eventState : player.getPlayerState();
+      if (!Number.isInteger(state)) return;
+      send({event:'sample', state:state, url:player.getVideoUrl(),
+            seconds:player.getCurrentTime() || 0, duration:player.getDuration() || 0});
+    } catch (_) { /* A player being torn down can stop answering. */ }
+  }
+  function requestPlay(expectedUrl) {
+    if (initialized && player && typeof expectedUrl === 'string' &&
+        document.visibilityState === 'visible' && player.getVideoUrl() === expectedUrl) {
+      player.playVideo();
+    }
+  }
+  function requestPause() {
+    if (initialized && player) player.pauseVideo();
+  }
+  function onYouTubeIframeAPIReady() {
+    iframe.src = 'https://www.youtube-nocookie.com/embed/' + settings.video + '?' + query.toString();
+    player = new YT.Player('video', {events: {
+      onReady: (event) => {
+        player = event.target;
+        initialized = true;
+        send({event:'ready'});
+        if (settings.start > 1 || !player.getVideoUrl()) {
+          player.cueVideoById({videoId:settings.video, startSeconds:settings.start});
+        }
+        sample();
+      },
+      onStateChange: (event) => sample(event.data),
+      onError: (event) => send({event:'error', code:event.data}),
+      onAutoplayBlocked: () => send({event:'autoplayBlocked'})
+    }});
+  }
+  window.setInterval(sample, 850);
+  window.addEventListener('pagehide', () => {
+    if (player && typeof player.pauseVideo === 'function') player.pauseVideo();
+  });
+  const api = document.createElement('script');
+  api.addEventListener('error', () => send({event:'loadFailed'}));
+  api.src = 'https://www.youtube.com/iframe_api';
+  document.head.appendChild(api);
+</script>
+</body>
+</html>

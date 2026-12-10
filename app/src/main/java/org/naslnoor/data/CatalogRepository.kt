@@ -1,0 +1,360 @@
+package org.naslnoor.data
+
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import org.naslnoor.core.*
+import java.time.ZoneId
+
+data class LibraryState(
+    val settings: Settings,
+    val catalog: Catalog,
+    val management: ManagedContent,
+    val hasApiKey: Boolean,
+    val hasMore: Boolean,
+    val watchTimeLeft: Long
+)
+
+class CatalogRepository(
+    private val real: NoorDatabase,
+    private val demo: NoorDatabase,
+    private val vault: SecretVault,
+    val parents: ParentAccess,
+    private val api: YoutubeApi,
+    private val now: () -> Long = System::currentTimeMillis
+) {
+    private val syncLock = Mutex()
+    private val writes = Mutex()
+    val revisions = MutableStateFlow(0L)
+
+    suspend fun initialize(channels: List<Channel>, videos: List<Video>) = write {
+        demo.seedDemo(channels, videos)
+        prune()
+    }
+
+    suspend fun snapshot(): LibraryState = withContext(Dispatchers.IO) {
+        writes.withLock {
+            val time = now()
+            val settings = real.settings()
+            val active = activeDb(settings)
+            LibraryState(settings, active.catalog(time), real.management(time), vault.contains(API_KEY),
+                !settings.demo && real.activeChannels().any {
+                    val scan = real.scan(it)
+                    !scan.started || scan.token != null
+                }, timeLeft(settings, time))
+        }
+    }
+
+    suspend fun refresh(force: Boolean = false) = withContext(Dispatchers.IO) {
+        if (!syncLock.tryLock()) return@withContext
+        try {
+            val time = now()
+            val settings = real.settings()
+            if (!force && settings.demo) return@withContext
+            if (!force && real.setting(SYNC_ATTEMPT).isRecent(time, SYNC_INTERVAL_MS)) return@withContext
+            if (!force && (!vault.contains(API_KEY) || !settings.childDirectedReported || !settings.privacyAccepted)) return@withContext
+            val ticket = credentials()
+            write {
+                prune()
+                real.set(SYNC_ATTEMPT, time.toString())
+            }
+            refreshVideos(ticket, if (force) time else time - CACHE_RECHECK_MS, if (force) 500 else 150)
+            syncChannels(ticket, if (force) 28 else 9)
+        } finally {
+            syncLock.unlock()
+        }
+    }
+
+    private suspend fun refreshVideos(ticket: ApiTicket, cutoff: Long, limit: Int) {
+        val due = real.dueVideos(cutoff, limit)
+        due.chunked(50).forEach { ids ->
+            val videos = request(ticket) { api.videos(ids, it, now()) }
+            apply(ticket) { real.updateVideos(ids, videos, now()) }
+            fillVideoChannels(ticket, videos)
+        }
+    }
+
+    private suspend fun syncChannels(ticket: ApiTicket, pageBudget: Int) {
+        val ids = real.activeChannels().take((pageBudget / 2).coerceAtLeast(1))
+        if (ids.isEmpty()) return
+        val channels = request(ticket) { api.channels(ids, it, now()) }.associateBy(Channel::id)
+        apply(ticket) { real.updateChannels(ids, channels.values.toList(), now()) }
+        var remaining = pageBudget
+        val older = ArrayDeque<Channel>()
+        ids.mapNotNull(channels::get).forEach { channel ->
+            if (!real.isActive(channel.id)) return@forEach
+            val scan = real.scan(channel.id)
+            val head = fetchPage(ticket, channel, null) ?: return@forEach
+            val updated = afterHead(scan, head)
+            apply(ticket) { real.setScan(channel.id, updated) }
+            if (updated.token != null) older.addLast(channel)
+            remaining--
+        }
+        while (remaining > 0 && older.isNotEmpty()) {
+            val channel = older.removeFirst()
+            val scan = real.scan(channel.id)
+            val token = scan.token ?: continue
+            val page = fetchPage(ticket, channel, token)
+            if (page == null || page.next == token) {
+                apply(ticket) { real.setScan(channel.id, Scan(lastHead = scan.lastHead)) }
+            } else {
+                apply(ticket) { real.setScan(channel.id, scan.copy(token = page.next)) }
+                if (page.next != null) older.addLast(channel)
+            }
+            remaining--
+        }
+    }
+
+    private fun afterHead(scan: Scan, head: CursorPage): Scan {
+        val headShiftedPastAnchor = scan.headId != null && scan.headId !in head.ids
+        val olderCursor = if (!scan.started || headShiftedPastAnchor) head.next else scan.token
+        return Scan(olderCursor, true, now(), head.ids.firstOrNull())
+    }
+
+    private suspend fun fetchPage(ticket: ApiTicket, channel: Channel, token: String?): CursorPage? {
+        val page = try {
+            request(ticket) { api.uploads(channel.uploads, token, it) }
+        } catch (failure: NoorFailure) {
+            if (failure.problem == Problem.MISSING || (token != null && failure.problem == Problem.INVALID_LINK)) return null
+            throw failure
+        }
+        if (page.ids.isNotEmpty()) {
+            val videos = request(ticket) { api.videos(page.ids, it, now()) }
+            apply(ticket) {
+                if (real.isActive(channel.id)) real.updateVideos(page.ids, videos, now())
+            }
+        }
+        return page
+    }
+
+    suspend fun addChannel(input: String) = withContext(Dispatchers.IO) {
+        parents.requireAccess()
+        val ref = YoutubeLinks.channel(input) ?: throw NoorFailure(Problem.INVALID_LINK)
+        val ticket = credentials()
+        val channel = request(ticket) { secret ->
+            // Exact legacy username first, exact handle as a fallback for a bare name.
+            api.resolve(ref, secret, now()) ?: if (ref is ChannelRef.Username)
+                api.resolve(ChannelRef.Handle(ref.value), secret, now()) else null
+        } ?: throw NoorFailure(Problem.MISSING)
+        apply(ticket) {
+            parents.requireAccess()
+            real.approveChannel(channel, now())
+        }
+        val page = fetchPage(ticket, channel, null)
+        if (page != null) apply(ticket) {
+            val scan = real.scan(channel.id)
+            real.setScan(channel.id, afterHead(scan, page))
+            real.set(SYNC_ATTEMPT, "0")
+        }
+    }
+
+    suspend fun addVideo(input: String) = withContext(Dispatchers.IO) {
+        parents.requireAccess()
+        val id = YoutubeLinks.video(input) ?: throw NoorFailure(Problem.INVALID_LINK)
+        val ticket = credentials()
+        val video = request(ticket) { api.videos(listOf(id), it, now()) }.singleOrNull()
+            ?: throw NoorFailure(Problem.UNAVAILABLE)
+        apply(ticket) {
+            parents.requireAccess()
+            real.approveVideo(video, now())
+        }
+        fillVideoChannels(ticket, listOf(video))
+    }
+
+    private suspend fun fillVideoChannels(ticket: ApiTicket, videos: List<Video>) {
+        val ids = videos.mapTo(HashSet(), Video::channelId)
+        val due = real.videoChannelsDue(ids, now() - CACHE_RECHECK_MS)
+        if (due.isNotEmpty()) {
+            // The video stays approved if its uploader's optional avatar cannot be fetched.
+            val channels = try {
+                request(ticket) { api.channels(due, it, now()) }
+            } catch (_: NoorFailure) {
+                return
+            }
+            apply(ticket) { real.cacheVideoChannels(channels) }
+        }
+    }
+
+    suspend fun enableChannel(id: String, enabled: Boolean) = parentWrite {
+        real.setChannelEnabled(id, enabled)
+        if (enabled) real.set(SYNC_ATTEMPT, "0")
+    }
+
+    suspend fun removeChannel(id: String) = parentWrite { real.removeChannel(id) }
+    suspend fun removeVideo(id: String) = parentWrite { real.removeApproval(id) }
+    suspend fun block(id: String) = parentWrite {
+        if (!YoutubeLinks.isVideoId(id)) throw NoorFailure(Problem.INVALID_LINK)
+        real.block(id, now())
+    }
+    suspend fun unblock(id: String) = parentWrite { real.unblock(id) }
+    suspend fun clearHistory() = parentWrite { real.clearHistory(); demo.clearHistory() }
+
+    suspend fun clearCache() = parentWrite {
+        bumpCatalogVersion()
+        real.clearCache()
+        real.set(SYNC_ATTEMPT, "0")
+    }
+
+    suspend fun setSettings(update: (Settings) -> Settings) = parentWrite {
+        val old = real.settings()
+        val changed = update(old)
+        if (!changed.demo) {
+            if (!changed.privacyAccepted) throw NoorFailure(Problem.PRIVACY)
+            if (!changed.childDirectedReported) throw NoorFailure(Problem.CHILD_NOTICE)
+            if (!vault.contains(API_KEY)) throw NoorFailure(Problem.KEY_REQUIRED)
+        }
+        if (old.childDirectedReported != changed.childDirectedReported || old.privacyAccepted != changed.privacyAccepted) {
+            bumpCatalogVersion()
+            real.set(SYNC_ATTEMPT, "0")
+        }
+        real.saveSettings(changed)
+    }
+
+    suspend fun storeKey(key: String) = parentWrite {
+        val clean = key.trim()
+        if (clean.length !in 20..120 || !clean.matches(Regex("[A-Za-z0-9_-]+"))) throw NoorFailure(Problem.KEY)
+        vault.write(API_KEY, clean.toByteArray(Charsets.UTF_8))
+        bumpCatalogVersion()
+        real.set(BACKOFF, "0")
+        real.set(SYNC_ATTEMPT, "0")
+    }
+
+    suspend fun deleteKey() = parentWrite {
+        vault.write(API_KEY, null)
+        real.saveSettings(real.settings().copy(demo = true))
+        bumpCatalogVersion()
+        real.set(BACKOFF, "0")
+        real.set(SYNC_ATTEMPT, "0")
+    }
+
+    suspend fun exportBackup(): String = withContext(Dispatchers.IO) {
+        parents.requireAccess()
+        BackupCodec.encode(real.backup())
+    }
+
+    suspend fun restoreBackup(text: String) = withContext(Dispatchers.IO) {
+        val backup = BackupCodec.decode(text, now())
+        parentWrite {
+            bumpCatalogVersion()
+            real.restore(backup, now())
+        }
+    }
+
+    suspend fun currentVideo(id: String): Video? = withContext(Dispatchers.IO) { activeDb().allowed(id, now()) }
+
+    suspend fun preparePlayback(id: String): Video = withContext(Dispatchers.IO) {
+        val initial = activeDb().allowed(id, now()) ?: throw NoorFailure(Problem.UNAVAILABLE)
+        if (initial.demo) return@withContext initial
+        if (!YoutubeLinks.isVideoId(id)) throw NoorFailure(Problem.UNAVAILABLE)
+        val ticket = credentials()
+        val video = request(ticket) { api.videos(listOf(id), it, now()) }
+        apply(ticket) { real.updateVideos(listOf(id), video, now()) }
+        real.allowed(id, now())?.takeIf { !real.settings().demo } ?: throw NoorFailure(Problem.UNAVAILABLE)
+    }
+
+    suspend fun toggleFavorite(id: String) = write { activeDb().toggleFavorite(id, now()) }
+    suspend fun createPlaylist(name: String): Long = write {
+        val clean = name.trim().take(80)
+        if (clean.isBlank()) throw NoorFailure(Problem.UNAVAILABLE)
+        activeDb().createPlaylist(clean)
+    }
+    suspend fun removePlaylist(id: Long) = write { activeDb().removePlaylist(id) }
+    suspend fun togglePlaylist(list: Long, id: String) = write { activeDb().togglePlaylist(list, id, now()) }
+
+    suspend fun markWatch(id: String, position: Double, ended: Boolean) = write {
+        activeDb().saveHistory(id, position, ended, now())
+    }
+
+    suspend fun timeLeft(): Long = withContext(Dispatchers.IO) { timeLeft(real.settings(), now()) }
+
+    suspend fun chargeWatchTime(ms: Long): Long = withContext(Dispatchers.IO) {
+        val time = now()
+        val settings = real.settings()
+        val used = real.addUsage(WatchBudget.day(time), ms.coerceIn(0L, 5_000L))
+        WatchBudget.left(settings.dailyMinutes, used)
+    }
+
+    suspend fun maintain() = write { prune() }
+
+    private fun timeLeft(settings: Settings, time: Long) = WatchBudget.left(settings.dailyMinutes, real.usage(WatchBudget.day(time)))
+
+    private fun prune() {
+        val time = now()
+        val cutoff = java.time.Instant.ofEpochMilli(time).atZone(ZoneId.systemDefault()).toLocalDate().minusDays(35)
+        real.purge(time, cutoff.toString())
+    }
+
+    private fun activeDb(settings: Settings = real.settings()) = if (settings.demo) demo else real
+
+    private data class ApiTicket(val key: String, val revision: Long)
+    private var catalogVersion = 0L
+
+    private suspend fun credentials(): ApiTicket = writes.withLock {
+        val settings = real.settings()
+        if (!settings.childDirectedReported) throw NoorFailure(Problem.CHILD_NOTICE)
+        if (!settings.privacyAccepted) throw NoorFailure(Problem.PRIVACY)
+        backoff()?.let { throw it }
+        val raw = vault.read(API_KEY) ?: throw NoorFailure(Problem.KEY_REQUIRED)
+        try {
+            ApiTicket(raw.toString(Charsets.UTF_8), catalogVersion)
+        } finally {
+            raw.fill(0)
+        }
+    }
+
+    private suspend fun <T> request(ticket: ApiTicket, fetch: (String) -> T): T {
+        writes.withLock {
+            if (catalogVersion != ticket.revision) throw NoorFailure(Problem.UNAVAILABLE)
+            backoff()?.let { throw it }
+        }
+        return try {
+            fetch(ticket.key)
+        } catch (failure: NoorFailure) {
+            if (failure.retryAt > 0L) apply(ticket) {
+                real.set(BACKOFF, failure.retryAt.toString())
+                real.set(BACKOFF_REASON, failure.problem.name)
+            }
+            throw failure
+        }
+    }
+
+    private fun backoff(): NoorFailure? {
+        val retryAt = real.setting(BACKOFF)?.toLongOrNull() ?: 0L
+        if (retryAt <= now()) return null
+        val reason = if (real.setting(BACKOFF_REASON) == Problem.QUOTA.name) Problem.QUOTA else Problem.RATE
+        return NoorFailure(reason, retryAt)
+    }
+
+    private fun bumpCatalogVersion() { catalogVersion++ }
+
+    private suspend fun <T> apply(ticket: ApiTicket, action: () -> T): T = write {
+        if (catalogVersion != ticket.revision) throw NoorFailure(Problem.UNAVAILABLE)
+        action()
+    }
+
+    private suspend fun <T> parentWrite(action: () -> T): T = write {
+        parents.requireAccess()
+        action()
+    }
+
+    private suspend fun <T> write(action: () -> T): T = withContext(Dispatchers.IO) {
+        writes.withLock {
+            action().also { revisions.update { it + 1 } }
+        }
+    }
+
+    private fun String?.isRecent(time: Long, interval: Long): Boolean {
+        val timestamp = this?.toLongOrNull() ?: return false
+        return time - timestamp in 0 until interval
+    }
+
+    private companion object {
+        const val API_KEY = "youtube-api-key"
+        const val SYNC_ATTEMPT = "sync_attempt"
+        const val BACKOFF = "retry_after"
+        const val BACKOFF_REASON = "retry_reason"
+    }
+}

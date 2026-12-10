@@ -1,0 +1,167 @@
+package org.naslnoor
+
+import android.app.Application
+import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.naslnoor.core.*
+import org.naslnoor.data.*
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = Application::class)
+class SyncAndPinTest {
+    private var now = 1_800_000_000_000L
+    private var elapsed = 5_000L
+    private lateinit var context: Application
+    private lateinit var real: NoorDatabase
+    private lateinit var demo: NoorDatabase
+    private lateinit var api: FakeYoutube
+    private lateinit var gate: ParentAccess
+    private lateinit var repository: CatalogRepository
+
+    @Before fun open() {
+        context = ApplicationProvider.getApplicationContext()
+        real = NoorDatabase(context, "test-real.db")
+        demo = NoorDatabase(context, "test-demo.db")
+        val vault = FakeVault()
+        gate = ParentAccess(vault, real, { elapsed }, { now })
+        api = FakeYoutube()
+        repository = CatalogRepository(real, demo, vault, gate, api, { now })
+    }
+
+    @After fun close() {
+        real.close(); demo.close()
+        context.deleteDatabase("test-real.db")
+        context.deleteDatabase("test-demo.db")
+    }
+
+    @Test fun sharedVideoCannotMutateCatalogWithoutPinOrChildDirectedSetup() = runBlocking {
+        expect(Problem.PIN) { repository.addVideo("Shared https://youtu.be/${api.first}") }
+        assertTrue(gate.setup("1084", "1084").accepted)
+        expect(Problem.CHILD_NOTICE) { repository.addVideo(api.first) }
+        repository.storeKey("personal-test-key-value")
+        repository.setSettings { it.copy(childDirectedReported = true, privacyAccepted = true, demo = false) }
+        gate.lock()
+        expect(Problem.PIN) { repository.addVideo(api.first) }
+        assertTrue(gate.unlock("1084").accepted)
+        api.available = setOf(api.first, api.second)
+        repository.addVideo("Shared https://youtu.be/${api.first}")
+        assertEquals(listOf(api.first), repository.snapshot().catalog.videos.map(Video::id))
+        assertNull(repository.currentVideo(api.second))
+        expect(Problem.UNAVAILABLE) { repository.preparePlayback(api.second) }
+    }
+
+    @Test fun findsNewUploadsAndPagesAndDeduplicatesRescans() = runBlocking {
+        configure()
+        api.available = setOf(api.first, api.second, api.third)
+        api.head = listOf(api.first)
+        api.old = listOf(api.second)
+        repository.addChannel("@TestHandle")
+        assertEquals(listOf(api.first), repository.snapshot().catalog.videos.map(Video::id))
+        repository.refresh(force = true)
+        assertEquals(setOf(api.first, api.second), repository.snapshot().catalog.videos.map(Video::id).toSet())
+        api.head = listOf(api.third, api.first)
+        now += SYNC_INTERVAL_MS + 100
+        repository.refresh()
+        assertEquals(setOf(api.first, api.second, api.third), repository.snapshot().catalog.videos.map(Video::id).toSet())
+        assertEquals(3, repository.snapshot().catalog.videos.size)
+        repository.block(api.third)
+        expect(Problem.UNAVAILABLE) { repository.preparePlayback(api.third) }
+        repository.removeChannel(api.channelId)
+        assertTrue(repository.snapshot().catalog.videos.isEmpty())
+    }
+
+    @Test fun offlineAndQuotaKeepBrowsingButPlaybackRequiresCurrentValidation() = runBlocking {
+        configure()
+        api.available = setOf(api.first)
+        repository.addVideo(api.first)
+        assertEquals(api.first, repository.preparePlayback(api.first).id)
+
+        api.fail = NoorFailure(Problem.OFFLINE)
+        expect(Problem.OFFLINE) { repository.preparePlayback(api.first) }
+        assertEquals(api.first, repository.currentVideo(api.first)?.id)
+
+        api.fail = NoorFailure(Problem.QUOTA, now + 5_000)
+        expect(Problem.QUOTA) { repository.preparePlayback(api.first) }
+        val requests = api.videoRequests
+        api.fail = null
+        expect(Problem.QUOTA) { repository.preparePlayback(api.first) }
+        assertEquals(requests, api.videoRequests)
+        now += 5_001
+        api.available = emptySet()
+        expect(Problem.UNAVAILABLE) { repository.preparePlayback(api.first) }
+        assertNull(repository.currentVideo(api.first))
+        assertEquals(api.first, repository.snapshot().management.approved.single().first)
+    }
+
+    @Test fun pinRateLimitSurvivesLockAndOldPinStopsWorkingAfterChange() {
+        assertFalse(gate.setup("123", "123").accepted)
+        assertTrue(gate.setup("2468", "2468").accepted)
+        gate.lock()
+        repeat(4) { assertEquals(0L, gate.unlock("0000").retrySeconds) }
+        assertEquals(30L, gate.unlock("0000").retrySeconds)
+        assertFalse(gate.unlock("2468").accepted)
+        now += 30_100
+        assertTrue(gate.unlock("2468").accepted)
+        assertTrue(gate.change("2468", "7534", "7534").accepted)
+        gate.lock()
+        assertFalse(gate.unlock("2468").accepted)
+        assertTrue(gate.unlock("7534").accepted)
+        elapsed += 600_001
+        assertFalse(gate.authorized)
+    }
+
+    private suspend fun configure() {
+        assertTrue(gate.setup("1084", "1084").accepted)
+        repository.storeKey("personal-test-key-value")
+        repository.setSettings { it.copy(childDirectedReported = true, privacyAccepted = true, demo = false) }
+    }
+
+    private suspend fun expect(problem: Problem, block: suspend () -> Unit) {
+        try {
+            block()
+            fail("Expected $problem")
+        } catch (e: NoorFailure) {
+            assertEquals(problem, e.problem)
+        }
+    }
+}
+
+private class FakeVault : SecretVault {
+    private val values = mutableMapOf<String, ByteArray>()
+    override fun contains(name: String) = name in values
+    override fun read(name: String) = values[name]?.clone()
+    override fun write(name: String, value: ByteArray?) {
+        if (value == null) values.remove(name) else values[name] = value.clone()
+    }
+}
+
+private class FakeYoutube : YoutubeApi {
+    val channelId = "UC" + "x".repeat(22)
+    val first = "firstVideo1"
+    val second = "nextVideo02"
+    val third = "newerVideo3"
+    var available = emptySet<String>()
+    var head = emptyList<String>()
+    var old = emptyList<String>()
+    var fail: NoorFailure? = null
+    var videoRequests = 0
+
+    override fun resolve(ref: ChannelRef, key: String, now: Long) = channel(now)
+    override fun channels(ids: List<String>, key: String, now: Long) = ids.filter { it == channelId }.map { channel(now) }
+    override fun uploads(playlist: String, page: String?, key: String) =
+        if (page == null) CursorPage(head, if (old.isEmpty()) null else "older") else CursorPage(old, null)
+    override fun videos(ids: List<String>, key: String, now: Long): List<Video> {
+        videoRequests++
+        fail?.let { throw it }
+        return ids.filter { it in available }.map { Video(it, channelId, "Channel", it, published = now, cachedAt = now) }
+    }
+
+    private fun channel(now: Long) = Channel(channelId, "Channel", uploads = "uploads", cachedAt = now)
+}
