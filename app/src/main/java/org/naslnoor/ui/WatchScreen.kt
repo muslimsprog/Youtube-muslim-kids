@@ -16,6 +16,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -24,6 +25,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import org.naslnoor.MainActivity
 import org.naslnoor.NoorViewModel
@@ -41,25 +43,33 @@ fun WatchScreen(activity: MainActivity, vm: NoorViewModel, watch: Watch, catalog
     val video = catalog.find(watch.id) ?: watch.video
     var showDescription by remember(watch.id) { mutableStateOf(false) }
     val related = remember(video, catalog) { video?.let(catalog::related).orEmpty() }
+    WatchLayout(player = { size -> PlaybackPanel(activity, vm, watch, video, size) }) {
+        WatchDetails(video, related, catalog, vm, onMenu, showDescription, { showDescription = !showDescription },
+            Modifier.fillMaxSize())
+    }
+}
+
+@Composable
+internal fun WatchLayout(player: @Composable (Modifier) -> Unit, details: @Composable () -> Unit) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 650.dp && maxHeight < 530.dp
-        if (wide) {
-            val videoWidth = maxWidth * .57f
-            val videoHeight = (maxHeight - 68.dp).coerceAtLeast(200.dp)
-            Row(Modifier.fillMaxSize()) {
-                Box(Modifier.width(videoWidth).fillMaxHeight().padding(start = 10.dp, top = 6.dp),
-                    contentAlignment = Alignment.Center) {
-                    PlaybackPanel(activity, vm, watch, video, Modifier.fillMaxWidth().height(videoHeight))
-                }
-                WatchDetails(video, related, catalog, vm, onMenu, showDescription, { showDescription = !showDescription },
-                    Modifier.weight(1f).fillMaxHeight())
+        val height = if (wide) (maxHeight - 68.dp).coerceAtLeast(200.dp)
+            else (maxWidth / (16f / 9f)).coerceIn(200.dp, 360.dp)
+        // Measure and move the same player on rotation so its WebView can keep the session.
+        Layout(content = {
+            Box(Modifier.padding(start = if (wide) 10.dp else 0.dp, top = if (wide) 6.dp else 0.dp)) {
+                player(Modifier.fillMaxWidth().height(height))
             }
-        } else {
-            val h = (maxWidth / (16f / 9f)).coerceIn(200.dp, 360.dp)
-            Column(Modifier.fillMaxSize()) {
-                PlaybackPanel(activity, vm, watch, video, Modifier.fillMaxWidth().height(h))
-                WatchDetails(video, related, catalog, vm, onMenu, showDescription, { showDescription = !showDescription },
-                    Modifier.fillMaxWidth().weight(1f))
+            Box { details() }
+        }) { children, bounds ->
+            val panelWidth = if (wide) (maxWidth * .57f).roundToPx() else bounds.maxWidth
+            val panel = children[0].measure(Constraints(panelWidth, panelWidth, 0, bounds.maxHeight))
+            val detailsWidth = bounds.maxWidth - if (wide) panelWidth else 0
+            val detailsHeight = bounds.maxHeight - if (wide) 0 else panel.height
+            val rest = children[1].measure(Constraints.fixed(detailsWidth, detailsHeight))
+            layout(bounds.maxWidth, bounds.maxHeight) {
+                panel.placeRelative(0, if (wide) (bounds.maxHeight - panel.height) / 2 else 0)
+                rest.placeRelative(if (wide) panelWidth else 0, if (wide) 0 else panel.height)
             }
         }
     }
@@ -81,7 +91,7 @@ private fun PlaybackPanel(activity: MainActivity, vm: NoorViewModel, watch: Watc
                     { vm.onSignal(watch.request, it) }, { vm.onPlayerError(watch.request, it) })
             }
             validVideo != null -> Column {
-                YoutubePlayer(activity, watch, vm.state?.settings?.language ?: "fa", size.background(Color.Black),
+                YoutubePlayer(activity, watch, vm.state?.settings?.language ?: "fa", size,
                     { vm.onSignal(watch.request, it) }, { vm.onPlayerError(watch.request, it) },
                     { vm.onAutoplayBlocked(watch.request) }, vm::retryWatch, vm::requestExternalWatch)
                 if (watch.autoplayBlocked) Text(stringResource(R.string.autoplay_blocked), Modifier.padding(8.dp),

@@ -1,27 +1,17 @@
 package org.naslnoor.player
 
-import android.annotation.SuppressLint
 import android.content.Context
-import android.content.Intent
 import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.SurfaceTexture
 import android.media.MediaPlayer
 import android.graphics.Rect
 import android.net.Uri
-import android.os.Message
 import android.view.Surface
 import android.view.TextureView
 import android.view.View
-import android.webkit.CookieManager
-import android.webkit.RenderProcessGoneDetail
-import android.webkit.WebChromeClient
-import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
-import android.webkit.WebSettings
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import androidx.annotation.RawRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -39,8 +29,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.webkit.WebViewCompat
-import androidx.webkit.WebViewAssetLoader
 import androidx.webkit.WebViewFeature
 import kotlinx.coroutines.delay
 import org.json.JSONObject
@@ -70,18 +58,15 @@ internal fun YoutubePlayer(
     openYoutube: () -> Unit,
     interceptResource: ((WebResourceRequest) -> WebResourceResponse?)? = null
 ) {
-    var apiReady by remember { mutableStateOf(false) }
-    var videoReady by remember { mutableStateOf(false) }
-    var playing by remember { mutableStateOf(false) }
-    var approvedUrl by remember { mutableStateOf<String?>(null) }
-    var ref by remember { mutableStateOf<WebView?>(null) }
+    var playback by remember { mutableStateOf(IFramePlayback()) }
+    var ref by remember { mutableStateOf<YoutubeWebView?>(null) }
     val latestSignal by rememberUpdatedState(onSignal)
     val latestError by rememberUpdatedState(onError)
     val latestBlocked by rememberUpdatedState(autoplayBlocked)
     fun play(): Boolean {
         val web = ref ?: return false
-        val url = approvedUrl ?: return false
-        if (!host.playerMayStart() || !moreThanHalfVisible(web)) return false
+        val url = playback.selectedUrl ?: return false
+        if (!web.acceptsMessages || !host.playerMayStart() || !moreThanHalfVisible(web)) return false
         web.evaluateJavascript("requestPlay(${JSONObject.quote(url)})", null)
         return true
     }
@@ -89,7 +74,7 @@ internal fun YoutubePlayer(
         AndroidView(
             modifier = modifier,
             factory = {
-                val web = runCatching { WebView(host) }.getOrElse {
+                val web = runCatching { YoutubeWebView(host) }.getOrElse {
                     host.window.decorView.post { latestError(YoutubePlayerError.WEBVIEW_UPDATE) }
                     return@AndroidView View(host)
                 }
@@ -98,19 +83,14 @@ internal fun YoutubePlayer(
                     !WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
                     host.window.decorView.post { latestError(YoutubePlayerError.WEBVIEW_UPDATE) }
                 } else {
-                    configure(host, web, watch, language, interceptResource) { message ->
+                    configureYoutubeWebView(host, web, watch, language, host.playerFullscreen, interceptResource) { message ->
                         when (message.optString("event")) {
-                            "ready" -> apiReady = true
+                            "ready" -> playback = playback.copy(apiReady = true)
                             "sample" -> {
-                                val signal = PlayerSignal(message.optString("url").ifBlank { null },
-                                    message.optInt("state", -1), message.optDouble("seconds", 0.0),
-                                    message.optDouble("duration", 0.0))
-                                approvedUrl = signal.url?.takeIf { apiReady && signal.confirmsPlayerStartup(watch.id) }
-                                if (approvedUrl != null) videoReady = true
-                                playing = signal.state == 1
+                                val signal = message.toPlayerSignal()
+                                playback = playback.sample(watch.id, signal)
                                 latestSignal(signal)
                             }
-                            "loadFailed" -> latestError(YoutubePlayerError.CONNECTION)
                             "error" -> latestError(message.optInt("code", -1))
                             "autoplayBlocked" -> latestBlocked()
                         }
@@ -120,23 +100,23 @@ internal fun YoutubePlayer(
             },
             onRelease = { view ->
                 host.hideFullscreen()
-                if (view is WebView) view.destroy()
+                if (view is YoutubeWebView) view.releasePlayer()
             }
         )
-        if (!videoReady) {
+        if (!playback.reportedSelection) {
             LinearProgressIndicator(Modifier.fillMaxWidth())
             Text(stringResource(R.string.watch_player_loading), Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
         } else {
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 FilledTonalButton(
-                    enabled = playing || approvedUrl != null,
+                    enabled = playback.selectedUrl != null,
                     onClick = {
-                        if (playing) ref?.evaluateJavascript("requestPause()", null)
+                        if (playback.playing) ref?.takeIf { it.acceptsMessages }?.evaluateJavascript("requestPause()", null)
                         else if (!play()) latestBlocked()
                     }
                 ) {
-                    Text(stringResource(if (playing) R.string.pause else R.string.watch_play_video))
+                    Text(stringResource(if (playback.playing) R.string.pause else R.string.watch_play_video))
                 }
                 TextButton(onClick = retry) {
                     Text(stringResource(R.string.retry))
@@ -147,14 +127,14 @@ internal fun YoutubePlayer(
             }
         }
     }
-    LaunchedEffect(watch.request, videoReady) {
-        if (!videoReady) {
+    LaunchedEffect(watch.request, playback.reportedSelection) {
+        if (!playback.reportedSelection) {
             delay(30_000)
-            latestError(YoutubePlayerError.STARTUP_TIMEOUT)
+            if (ref?.markTerminalError() != false) latestError(YoutubePlayerError.STARTUP_TIMEOUT)
         }
     }
-    LaunchedEffect(watch.request, videoReady) {
-        if (videoReady && watch.autoplay) {
+    LaunchedEffect(watch.request, playback.reportedSelection) {
+        if (playback.reportedSelection && watch.autoplay) {
             repeat(25) {
                 if (play()) return@LaunchedEffect
                 delay(120)
@@ -162,125 +142,6 @@ internal fun YoutubePlayer(
             latestBlocked()
         }
     }
-}
-
-internal fun PlayerSignal.confirmsPlayerStartup(expectedId: String): Boolean =
-    YoutubeLinks.video(url.orEmpty()) == expectedId
-
-@SuppressLint("SetJavaScriptEnabled")
-private fun configure(
-    host: MainActivity,
-    web: WebView,
-    watch: Watch,
-    language: String,
-    interceptResource: ((WebResourceRequest) -> WebResourceResponse?)?,
-    receive: (JSONObject) -> Unit
-) {
-    val origin = "https://${host.packageName}"
-    val documentUrl = "$origin/player/index.html"
-    val config = JSONObject().put("video", watch.id).put("start", watch.startAt.coerceIn(0.0, 50_000.0))
-        .put("language", language).put("origin", origin)
-    val html = host.assets.open("iframe-player.html").bufferedReader().use { it.readText() }
-        .replace("__NOOR_CONFIG__", config.toString()).toByteArray(Charsets.UTF_8)
-    val localDocument = WebViewAssetLoader.Builder().setDomain(host.packageName)
-        .addPathHandler("/player/") { path ->
-            if (path == "index.html") WebResourceResponse("text/html", "UTF-8", html.inputStream()) else null
-        }.build()
-    fun reportError(code: Int) { receive(JSONObject().put("event", "error").put("code", code)) }
-    web.setBackgroundColor(Color.BLACK)
-    web.layoutDirection = View.LAYOUT_DIRECTION_LTR
-    web.settings.apply {
-        javaScriptEnabled = true
-        domStorageEnabled = true
-        cacheMode = WebSettings.LOAD_NO_CACHE
-        allowFileAccess = false
-        allowContentAccess = false
-        setSupportMultipleWindows(true)
-        javaScriptCanOpenWindowsAutomatically = false
-        // The official player can receive an explicit Play click from the native controls.
-        mediaPlaybackRequiresUserGesture = false
-    }
-    CookieManager.getInstance().setAcceptThirdPartyCookies(web, false)
-    web.webViewClient = object : WebViewClient() {
-        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
-            localDocument.shouldInterceptRequest(request.url) ?: interceptResource?.invoke(request)
-
-        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-            if (!request.isForMainFrame || request.url.toString() == documentUrl) return false
-            // Linked destinations within the official embed retain their standard behavior
-            // via Android. The embedded view itself stays on its fixed player document.
-            if (request.hasGesture()) openPlayerLink(host, request.url)
-            return true
-        }
-
-        override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-            if (isPlayerStartupRequest(request, watch.id)) reportError(YoutubePlayerError.CONNECTION)
-        }
-
-        override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
-            if (isPlayerStartupRequest(request, watch.id)) reportError(YoutubePlayerError.CONNECTION)
-        }
-
-        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
-            reportError(YoutubePlayerError.RENDERER_GONE)
-            return true
-        }
-    }
-    web.webChromeClient = object : WebChromeClient() {
-        override fun onShowCustomView(view: View, callback: CustomViewCallback) = host.showFullscreen(view, callback)
-        override fun onHideCustomView() = host.hideFullscreen()
-
-        override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, result: Message): Boolean {
-            if (!isUserGesture) return false
-            val transport = result.obj as? WebView.WebViewTransport ?: return false
-            val target = WebView(host)
-            var handedOff = false
-            fun forward(popup: WebView, url: Uri) {
-                if (!handedOff && url.scheme in setOf("https", "http")) {
-                    handedOff = true
-                    openPlayerLink(host, url)
-                    popup.post { popup.destroy() }
-                }
-            }
-            target.webViewClient = object : WebViewClient() {
-                override fun shouldOverrideUrlLoading(popup: WebView, request: WebResourceRequest): Boolean {
-                    if (request.isForMainFrame) forward(popup, request.url)
-                    return true
-                }
-
-                override fun onPageStarted(popup: WebView, url: String, favicon: android.graphics.Bitmap?) {
-                    forward(popup, Uri.parse(url))
-                }
-            }
-            transport.webView = target
-            target.postDelayed({ if (!handedOff) target.destroy() }, 8_000)
-            result.sendToTarget()
-            return true
-        }
-    }
-    WebViewCompat.addWebMessageListener(web, "NoorPlayer", setOf(origin)) { _, message, source, main, _ ->
-        if (main && source.scheme == "https" && source.host == host.packageName && source.port in setOf(-1, 443)) {
-            val data = runCatching { JSONObject(message.data.orEmpty()) }.getOrNull()
-            data?.let(receive)
-        }
-    }
-    web.loadUrl(documentUrl)
-}
-
-private fun isPlayerStartupRequest(request: WebResourceRequest, videoId: String): Boolean {
-    if (request.isForMainFrame) return true
-    val url = request.url
-    return url.scheme == "https" && when (url.host) {
-        "www.youtube.com" -> url.path == "/iframe_api"
-        "www.youtube-nocookie.com" -> url.path == "/embed/$videoId"
-        else -> false
-    }
-}
-
-private fun openPlayerLink(host: MainActivity, uri: Uri) {
-    if (uri.scheme != "https" && uri.scheme != "http") return
-    if (uri.host.isNullOrEmpty() || uri.userInfo != null) return
-    runCatching { host.startActivity(Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE)) }
 }
 
 private fun moreThanHalfVisible(view: View): Boolean {
