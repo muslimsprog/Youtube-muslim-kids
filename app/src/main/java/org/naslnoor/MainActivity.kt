@@ -5,10 +5,6 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.os.Bundle
 import android.os.LocaleList
-import android.view.View
-import android.view.ViewGroup
-import android.webkit.WebChromeClient
-import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -16,18 +12,15 @@ import androidx.activity.viewModels
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
 import org.naslnoor.core.Settings
+import org.naslnoor.player.PlayerFullscreen
 import org.naslnoor.ui.NoorApp
 
 class MainActivity : ComponentActivity() {
     private val model: NoorViewModel by viewModels()
-    private var playerView: View? = null
-    private var playerCallback: WebChromeClient.CustomViewCallback? = null
     var fullscreen by mutableStateOf(false)
         private set
+    internal val playerFullscreen = PlayerFullscreen(this) { fullscreen = it }
     private var resumed = false
 
     override fun attachBaseContext(base: Context) {
@@ -80,33 +73,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    fun showFullscreen(view: View, callback: WebChromeClient.CustomViewCallback) {
-        if (fullscreen) {
-            callback.onCustomViewHidden()
-            return
-        }
-        (view.parent as? ViewGroup)?.removeView(view)
-        findViewById<FrameLayout>(android.R.id.content)
-            .addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        playerView = view
-        playerCallback = callback
-        fullscreen = true
-        WindowCompat.getInsetsController(window, window.decorView).apply {
-            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            hide(WindowInsetsCompat.Type.systemBars())
-        }
-    }
-
-    fun hideFullscreen() {
-        val view = playerView ?: return
-        (view.parent as? ViewGroup)?.removeView(view)
-        playerView = null
-        val callback = playerCallback
-        playerCallback = null
-        fullscreen = false
-        callback?.onCustomViewHidden()
-        WindowCompat.getInsetsController(window, window.decorView).show(WindowInsetsCompat.Type.systemBars())
-    }
+    fun hideFullscreen() = playerFullscreen.hide()
 
     private fun ingest(intent: Intent?) {
         if (intent?.action == Intent.ACTION_SEND && intent.type == "text/plain") {

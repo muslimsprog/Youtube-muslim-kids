@@ -15,16 +15,53 @@ import java.util.Locale
 import javax.net.ssl.HttpsURLConnection
 
 interface YoutubeApi {
+    fun search(query: String, kind: SearchKind, page: String?, key: String): YoutubeSearchPage
     fun resolve(ref: ChannelRef, key: String, now: Long): Channel?
     fun channels(ids: List<String>, key: String, now: Long): List<Channel>
     fun uploads(playlist: String, page: String?, key: String): CursorPage
     fun videos(ids: List<String>, key: String, now: Long): List<Video>
 }
 
+enum class SearchKind(val apiType: String) { VIDEO("video"), CHANNEL("channel") }
+data class YoutubeHit(val id: String, val title: String, val channelTitle: String, val thumbnail: String)
+data class YoutubeSearchPage(val hits: List<YoutubeHit>, val next: String?)
+
+internal fun searchParameters(query: String, kind: SearchKind, page: String?): Map<String, String> {
+    val parameters = mutableMapOf("part" to "snippet", "q" to query, "type" to kind.apiType,
+        "safeSearch" to "strict", "maxResults" to "15",
+        "fields" to "nextPageToken,items(id(kind,videoId,channelId),snippet(title,channelTitle,thumbnails))")
+    if (kind == SearchKind.VIDEO) {
+        parameters["videoEmbeddable"] = "true"
+        parameters["videoSyndicated"] = "true"
+    }
+    if (page != null) parameters["pageToken"] = page
+    return parameters
+}
+
+internal fun parseSearchPage(response: JSONObject, kind: SearchKind): YoutubeSearchPage {
+    val hits = response.items().mapNotNull { item ->
+        val identity = item.optJSONObject("id") ?: return@mapNotNull null
+        val id = when (kind) {
+            SearchKind.VIDEO -> identity.optString("videoId").takeIf(YoutubeLinks::isVideoId)
+            SearchKind.CHANNEL -> identity.optString("channelId").takeIf(YoutubeLinks::isChannelId)
+        } ?: return@mapNotNull null
+        if (identity.optString("kind") != "youtube#${kind.apiType}") return@mapNotNull null
+        val snippet = item.optJSONObject("snippet") ?: return@mapNotNull null
+        fun label(name: String) = android.text.Html.fromHtml(snippet.optString(name), android.text.Html.FROM_HTML_MODE_LEGACY)
+            .toString().trim().take(300)
+        val title = label("title").ifBlank { return@mapNotNull null }
+        YoutubeHit(id, title, label("channelTitle"), thumbnail(snippet, kind == SearchKind.VIDEO))
+    }.distinctBy(YoutubeHit::id)
+    return YoutubeSearchPage(hits, response.optString("nextPageToken").takeIf { it.isNotBlank() && it.length <= 512 })
+}
+
 class YoutubeDataApi(
     private val country: () -> String? = { null },
     private val androidIdentity: () -> Pair<String, String>? = { null }
 ) : YoutubeApi {
+    override fun search(query: String, kind: SearchKind, page: String?, key: String): YoutubeSearchPage =
+        parseSearchPage(request("search", key, searchParameters(query, kind, page)), kind)
+
     override fun resolve(ref: ChannelRef, key: String, now: Long): Channel? {
         val filter = when (ref) {
             is ChannelRef.Id -> "id" to ref.value

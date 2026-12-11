@@ -16,6 +16,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -24,7 +25,10 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
 import org.naslnoor.MainActivity
 import org.naslnoor.NoorViewModel
 import org.naslnoor.R
@@ -33,6 +37,8 @@ import org.naslnoor.problemText
 import org.naslnoor.core.Catalog
 import org.naslnoor.core.Video
 import org.naslnoor.player.SamplePlayer
+import org.naslnoor.player.PictureCheck
+import org.naslnoor.player.PlaybackObservation
 import org.naslnoor.player.YoutubePlayer
 import org.naslnoor.player.YoutubePlayerError
 
@@ -41,32 +47,64 @@ fun WatchScreen(activity: MainActivity, vm: NoorViewModel, watch: Watch, catalog
     val video = catalog.find(watch.id) ?: watch.video
     var showDescription by remember(watch.id) { mutableStateOf(false) }
     val related = remember(video, catalog) { video?.let(catalog::related).orEmpty() }
+    var checking by remember(watch.id) { mutableStateOf(false) }
+    var observation by remember(watch.id) { mutableStateOf(PlaybackObservation()) }
+    if (checking) DisposableEffect(activity) {
+        val observer = object : DefaultLifecycleObserver {
+            override fun onPause(owner: LifecycleOwner) { checking = false }
+        }
+        activity.lifecycle.addObserver(observer)
+        onDispose { activity.lifecycle.removeObserver(observer) }
+    }
+    WatchLayout(player = { size ->
+        if (checking) PictureCheck(activity, size) { checking = false; vm.retryWatch() }
+        else PlaybackPanel(activity, vm, watch, video, size) { observation = it }
+    }) {
+        if (checking) LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            item { Text(stringResource(R.string.picture_check_help)) }
+            if (observation.clockAdvanced) item { Text(stringResource(R.string.picture_check_clock)) }
+            observation.mediaError?.let { code -> item {
+                Text(stringResource(R.string.picture_check_network, if (code > 0) "HTTP $code" else "WebView $code"))
+            } }
+        }
+        else WatchDetails(video, related, catalog, vm, onMenu, showDescription, { showDescription = !showDescription },
+            Modifier.fillMaxSize(), checkPicture = if (video?.demo == false && !watch.verifying && !watch.limited &&
+                watch.playerError !in setOf(101, 150)) ({
+                vm.suspendWatchForDialog()
+                checking = true
+            }) else null)
+    }
+}
+
+@Composable
+internal fun WatchLayout(player: @Composable (Modifier) -> Unit, details: @Composable () -> Unit) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 650.dp && maxHeight < 530.dp
-        if (wide) {
-            val videoWidth = maxWidth * .57f
-            val videoHeight = (maxHeight - 68.dp).coerceAtLeast(200.dp)
-            Row(Modifier.fillMaxSize()) {
-                Box(Modifier.width(videoWidth).fillMaxHeight().padding(start = 10.dp, top = 6.dp),
-                    contentAlignment = Alignment.Center) {
-                    PlaybackPanel(activity, vm, watch, video, Modifier.fillMaxWidth().height(videoHeight))
-                }
-                WatchDetails(video, related, catalog, vm, onMenu, showDescription, { showDescription = !showDescription },
-                    Modifier.weight(1f).fillMaxHeight())
+        val height = if (wide) (maxHeight - 68.dp).coerceAtLeast(200.dp)
+            else (maxWidth / (16f / 9f)).coerceIn(200.dp, 360.dp)
+        // Measure and move the same player on rotation so its WebView can keep the session.
+        Layout(content = {
+            Box(Modifier.padding(start = if (wide) 10.dp else 0.dp, top = if (wide) 6.dp else 0.dp)) {
+                player(Modifier.fillMaxWidth().height(height))
             }
-        } else {
-            val h = (maxWidth / (16f / 9f)).coerceIn(200.dp, 360.dp)
-            Column(Modifier.fillMaxSize()) {
-                PlaybackPanel(activity, vm, watch, video, Modifier.fillMaxWidth().height(h))
-                WatchDetails(video, related, catalog, vm, onMenu, showDescription, { showDescription = !showDescription },
-                    Modifier.fillMaxWidth().weight(1f))
+            Box { details() }
+        }) { children, bounds ->
+            val panelWidth = if (wide) (maxWidth * .57f).roundToPx() else bounds.maxWidth
+            val panel = children[0].measure(Constraints(panelWidth, panelWidth, 0, bounds.maxHeight))
+            val detailsWidth = bounds.maxWidth - if (wide) panelWidth else 0
+            val detailsHeight = bounds.maxHeight - if (wide) 0 else panel.height
+            val rest = children[1].measure(Constraints.fixed(detailsWidth, detailsHeight))
+            layout(bounds.maxWidth, bounds.maxHeight) {
+                panel.placeRelative(0, if (wide) (bounds.maxHeight - panel.height) / 2 else 0)
+                rest.placeRelative(if (wide) panelWidth else 0, if (wide) 0 else panel.height)
             }
         }
     }
 }
 
 @Composable
-private fun PlaybackPanel(activity: MainActivity, vm: NoorViewModel, watch: Watch, video: Video?, size: Modifier) {
+private fun PlaybackPanel(activity: MainActivity, vm: NoorViewModel, watch: Watch, video: Video?, size: Modifier,
+                          onObservation: (PlaybackObservation) -> Unit) {
     val validVideo = watch.video
     key(watch.request, validVideo != null) {
         when {
@@ -81,9 +119,10 @@ private fun PlaybackPanel(activity: MainActivity, vm: NoorViewModel, watch: Watc
                     { vm.onSignal(watch.request, it) }, { vm.onPlayerError(watch.request, it) })
             }
             validVideo != null -> Column {
-                YoutubePlayer(activity, watch, vm.state?.settings?.language ?: "fa", size.background(Color.Black),
+                YoutubePlayer(activity, watch, vm.state?.settings?.language ?: "fa", size,
                     { vm.onSignal(watch.request, it) }, { vm.onPlayerError(watch.request, it) },
-                    { vm.onAutoplayBlocked(watch.request) }, vm::retryWatch, vm::requestExternalWatch)
+                    { vm.onAutoplayBlocked(watch.request) }, vm::retryWatch, vm::requestExternalWatch,
+                    onObservation = onObservation)
                 if (watch.autoplayBlocked) Text(stringResource(R.string.autoplay_blocked), Modifier.padding(8.dp),
                     style = MaterialTheme.typography.bodySmall)
             }
@@ -131,13 +170,15 @@ private fun playerErrorMessage(code: Int): String = when (code) {
 
 @Composable
 private fun WatchDetails(video: Video?, related: List<Video>, catalog: Catalog, vm: NoorViewModel,
-                         onMenu: (String) -> Unit, descriptionOpen: Boolean, toggleDescription: () -> Unit, modifier: Modifier) {
+                         onMenu: (String) -> Unit, descriptionOpen: Boolean, toggleDescription: () -> Unit,
+                         modifier: Modifier, checkPicture: (() -> Unit)?) {
     val channel = catalog.channels.firstOrNull { it.id == video?.channelId }
     val queue = related.map(Video::id)
     LazyColumn(modifier.background(MaterialTheme.colorScheme.surface), contentPadding = PaddingValues(horizontal = 15.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (video != null) item(key = "details") {
             Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                if (checkPicture != null) TextButton(checkPicture) { Text(stringResource(R.string.picture_check)) }
                 Text(video.title, style = MaterialTheme.typography.headlineSmall)
                 VideoMeta(video)
                 Text(stringResource(if (video.demo) R.string.offline_sample else R.string.real_source),

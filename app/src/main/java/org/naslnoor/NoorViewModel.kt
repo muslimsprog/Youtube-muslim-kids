@@ -60,6 +60,8 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
     var playlist by mutableStateOf<Long?>(null)
     var parentPage by mutableStateOf(false)
         private set
+    var parentSearchOpen by mutableStateOf(false)
+        private set
     var parentAuthorized by mutableStateOf(false)
         private set
     var hasPin by mutableStateOf(repository.parents.hasPin)
@@ -112,6 +114,7 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
                 delay(5_000)
                 if (parentAuthorized && !repository.parents.authorized) {
                     parentAuthorized = false
+                    parentSearchOpen = false
                     documentInFlight = false
                 }
             }
@@ -130,6 +133,7 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
         if (!documentInFlight) {
             repository.parents.lock()
             parentAuthorized = false
+            parentSearchOpen = false
         }
         suspendWatchForDialog()
     }
@@ -162,14 +166,24 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
 
     fun openParents() {
         closeWatch()
+        parentSearchOpen = false
         parentPage = true
         parentAuthorized = repository.parents.authorized
         hasPin = repository.parents.hasPin
         pinError = null
     }
 
+    fun openParentSearch() {
+        if (parentPage && parentAuthorized && repository.parents.authorized) parentSearchOpen = true
+    }
+
+    fun backFromParents() {
+        if (parentSearchOpen) parentSearchOpen = false else leaveParents()
+    }
+
     fun leaveParents() {
         repository.parents.lock()
+        parentSearchOpen = false
         parentPage = false
         parentAuthorized = false
         pinError = null

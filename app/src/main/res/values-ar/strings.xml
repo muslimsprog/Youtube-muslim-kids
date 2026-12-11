@@ -170,4 +170,19 @@
     <string name="privacy_agree">قرأت الشروط وسياسة الخصوصية وأوافق عليهما.</string>
     <string name="terms_notice">باستخدام ميزات YouTube في نسل نور توافق على بنود خدمة YouTube. قد يستخدم المشغّل ملفات تعريف الارتباط أو تقنيات مماثلة. لإزالة البيانات المحلية امسح مساحة تخزين التطبيق في إعدادات Android.</string>
     <string name="error_privacy">اقبل الشروط وسياسة الخصوصية في إعدادات الوالدين قبل الاتصال بـ YouTube.</string>
+    <string name="youtube_search">البحث في YouTube</string>
+    <string name="search_video_title">عنوان الفيديو</string>
+    <string name="search_channel_name">اسم القناة</string>
+    <string name="no_youtube_results">لم نعثر على نتائج في YouTube.</string>
+    <string name="more_search_results">المزيد من النتائج</string>
+    <string name="add_result">إضافة</string>
+    <string name="result_added">تمت الإضافة</string>
+    <string name="result_blocked">محظور</string>
+    <string name="show_family_catalog">إنهاء الوضع التجريبي وعرض مكتبة العائلة</string>
+    <string name="picture_check">أسمع الصوت ولا أرى الصورة</string>
+    <string name="picture_check_help">هذا المقطع محفوظ على الجهاز ومدته خمس ثوانٍ. يُفترض أن يتحرك مربع أصفر من اليسار إلى اليمين. إذا رأيته فقد عرض التطبيق المقطع المحلي. إذا بقيت الشاشة سوداء هنا أيضًا فأرسل إصداري Android وWebView الظاهرين هنا.</string>
+    <string name="picture_check_device">Android %1$s  ·  WebView %2$s</string>
+    <string name="back_to_video">العودة إلى الفيديو</string>
+    <string name="picture_check_clock">تقدّم وقت مشغّل YouTube في آخر تشغيل. يمكن التحقق من الصورة بمشاهدة الفيديو.</string>
+    <string name="picture_check_network">في آخر تشغيل سجّل WebView فشل طلب وسائط من YouTube ‏(%1$s).</string>
 </resources>

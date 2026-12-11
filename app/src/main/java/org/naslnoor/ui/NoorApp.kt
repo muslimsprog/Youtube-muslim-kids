@@ -65,7 +65,7 @@ fun NoorApp(activity: MainActivity, vm: NoorViewModel) {
     BackHandler(vm.watch != null || vm.parentPage || vm.channelId != null || vm.playlist != null || vm.tab != Tab.HOME) {
         when {
             vm.watch != null -> vm.closeWatch()
-            vm.parentPage -> vm.leaveParents()
+            vm.parentPage -> vm.backFromParents()
             vm.channelId != null -> vm.backFromChannel()
             vm.playlist != null -> vm.playlist = null
             else -> vm.selectTab(Tab.HOME)
@@ -89,12 +89,13 @@ fun NoorApp(activity: MainActivity, vm: NoorViewModel) {
                 topBar = {
                     MainBar(
                         title = when {
+                            vm.parentPage && vm.parentAuthorized && vm.parentSearchOpen -> R.string.youtube_search
                             vm.parentPage -> R.string.parents
                             vm.watch != null -> R.string.watch
                             else -> R.string.app_name
                         },
                         showBack = vm.parentPage || vm.watch != null,
-                        onBack = { if (vm.parentPage) vm.leaveParents() else vm.closeWatch() },
+                        onBack = { if (vm.parentPage) vm.backFromParents() else vm.closeWatch() },
                         openSearch = { vm.selectTab(Tab.SEARCH) },
                         openParents = vm::openParents,
                         openPrivacy = { vm.closeWatch(); privacy = true }

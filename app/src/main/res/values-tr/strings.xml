@@ -170,4 +170,19 @@
     <string name="privacy_agree">Şartları ve gizlilik politikasını okudum ve kabul ediyorum.</string>
     <string name="terms_notice">Nasl Noor’daki YouTube özelliklerini kullanarak YouTube Hizmet Şartları’nı kabul edersiniz. Oynatıcı çerez veya benzer teknoloji kullanabilir. Tüm yerel verileri kaldırmak için Android ayarlarından uygulama depolamasını temizleyin.</string>
     <string name="error_privacy">YouTube’a bağlanmadan önce ebeveyn ayarlarında şartları ve gizlilik politikasını kabul edin.</string>
+    <string name="youtube_search">YouTube’da ara</string>
+    <string name="search_video_title">Video başlığı</string>
+    <string name="search_channel_name">Kanal adı</string>
+    <string name="no_youtube_results">YouTube’da sonuç bulunamadı.</string>
+    <string name="more_search_results">Daha fazla sonuç</string>
+    <string name="add_result">Ekle</string>
+    <string name="result_added">Eklendi</string>
+    <string name="result_blocked">Engellendi</string>
+    <string name="show_family_catalog">Demo modundan çık ve aile kitaplığını göster</string>
+    <string name="picture_check">Ses var ama görüntü yok</string>
+    <string name="picture_check_help">Bu beş saniyelik klip cihazda kayıtlıdır. Sarı bir kare soldan sağa hareket etmelidir. Kareyi görüyorsanız uygulama bu yerel klibi görüntüleyebiliyor. Ekran burada da siyahsa bu ekrandaki Android ve WebView sürümlerini bildirin.</string>
+    <string name="picture_check_device">Android %1$s  ·  WebView %2$s</string>
+    <string name="back_to_video">Videoya dön</string>
+    <string name="picture_check_clock">Son oynatmada YouTube oynatıcısının süresi ilerledi. Görüntüyü videoyu izleyerek kontrol edebilirsiniz.</string>
+    <string name="picture_check_network">Son oynatmada WebView bir YouTube medya isteği hatası bildirdi (%1$s).</string>
 </resources>

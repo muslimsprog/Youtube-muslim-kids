@@ -3,7 +3,7 @@ package org.naslnoor
 import org.junit.Assert.*
 import org.junit.Test
 import org.naslnoor.core.*
-import org.naslnoor.player.confirmsPlayerStartup
+import org.naslnoor.player.IFramePlayback
 
 class LinksAndPolicyTest {
     private val video = "Abcdef123_-"
@@ -36,12 +36,30 @@ class LinksAndPolicyTest {
         assertFalse(Allowlist.matchesPlayback(video, null, true))
     }
 
-    @Test fun startupRequiresTheSelectedVideoEvenWhenThePlayerIsCued() {
-        assertFalse(PlayerSignal(null, -1, 0.0, 0.0).confirmsPlayerStartup(video))
-        assertFalse(PlayerSignal(null, 1, 0.0, 0.0).confirmsPlayerStartup(video))
-        assertFalse(PlayerSignal("https://youtu.be/second12345", 5, 0.0, 0.0).confirmsPlayerStartup(video))
-        assertFalse(PlayerSignal(null, 5, 0.0, 0.0).confirmsPlayerStartup(video))
-        assertTrue(PlayerSignal("https://www.youtube.com/watch?v=$video", -1, 0.0, 0.0).confirmsPlayerStartup(video))
+    @Test fun enablingControlsRequiresApiReadinessAndTheSelectedVideo() {
+        val url = "https://www.youtube.com/watch?v=$video"
+        val initial = IFramePlayback()
+        val selected = PlayerSignal(url, -1, 0.0, 0.0)
+        assertNull(initial.sample(video, selected).selectedUrl)
+        val ready = initial.copy(apiReady = true)
+        assertNull(ready.sample(video, PlayerSignal(null, 5, 0.0, 0.0)).selectedUrl)
+        assertNull(ready.sample(video, PlayerSignal("https://youtu.be/second12345", 5, 0.0, 0.0)).selectedUrl)
+        val confirmed = ready.sample(video, selected)
+        assertEquals(url, confirmed.selectedUrl)
+        assertTrue(confirmed.reportedSelection)
+        assertFalse(confirmed.playing)
+        assertNull(confirmed.sample(video, PlayerSignal(null, 1, 0.0, 0.0)).selectedUrl)
+    }
+
+    @Test fun aPlayingEventAndAStationaryClockAreDistinct() {
+        val url = "https://www.youtube.com/watch?v=$video"
+        val first = PlayerSignal(url, 1, 12.0, 90.0)
+        val playing = IFramePlayback(apiReady = true).sample(video, first)
+        assertTrue(playing.playing)
+        assertFalse(playing.sample(video, first).clockAdvanced)
+        assertFalse(playing.sample(video, first.copy(seconds = Double.NaN)).clockAdvanced)
+        assertFalse(playing.sample(video, first.copy(url = null, seconds = 13.0)).clockAdvanced)
+        assertTrue(playing.sample(video, first.copy(seconds = 13.0)).clockAdvanced)
     }
 
     @Test fun dailyBudgetNeverReturnsNegativeAndRespectsLocalMidnight() {

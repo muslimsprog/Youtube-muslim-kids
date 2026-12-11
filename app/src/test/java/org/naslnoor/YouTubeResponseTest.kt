@@ -8,6 +8,9 @@ import org.junit.runner.RunWith
 import org.naslnoor.core.Problem
 import org.naslnoor.data.failure
 import org.naslnoor.data.parseVideo
+import org.naslnoor.data.SearchKind
+import org.naslnoor.data.parseSearchPage
+import org.naslnoor.data.searchParameters
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
@@ -44,6 +47,31 @@ class YouTubeResponseTest {
         assertNotNull(parseVideo(restricted, 1, "TR"))
         restricted.getJSONObject("contentDetails").put("contentRating", JSONObject("""{"ytRating":"ytAgeRestricted"}"""))
         assertNull(parseVideo(restricted, 1, "TR"))
+    }
+
+    @Test fun searchUsesTypedIdsSafeThumbnailsAndVideoOnlyFilters() {
+        val channel = "UC" + "c".repeat(22)
+        val response = JSONObject("""{"nextPageToken":"next","items":[
+            {"id":{"kind":"youtube#video","videoId":"firstVideo1"},"snippet":{"title":"A &amp; B","thumbnails":{"medium":{"url":"https://elsewhere.example/x"}}}},
+            {"id":{"kind":"youtube#video","videoId":"firstVideo1"},"snippet":{"title":"Duplicate"}},
+            {"id":{"kind":"youtube#video","videoId":"bad"},"snippet":{"title":"Bad"}},
+            {"id":{"kind":"youtube#channel","channelId":"$channel"},"snippet":{"title":"One channel"}}
+        ]}""")
+        val videos = parseSearchPage(response, SearchKind.VIDEO)
+        assertEquals("A & B", videos.hits.single().title)
+        assertEquals("", videos.hits.single().thumbnail)
+        assertEquals("next", videos.next)
+        assertEquals(channel, parseSearchPage(response, SearchKind.CHANNEL).hits.single().id)
+        val video = searchParameters("سیاره", SearchKind.VIDEO, "next")
+        assertEquals("strict", video["safeSearch"])
+        assertEquals("true", video["videoEmbeddable"])
+        assertEquals("true", video["videoSyndicated"])
+        assertEquals("next", video["pageToken"])
+        val channels = searchParameters("سیاره", SearchKind.CHANNEL, null)
+        assertEquals("channel", channels["type"])
+        assertFalse(channels.containsKey("videoEmbeddable"))
+        assertFalse(channels.containsKey("videoSyndicated"))
+        assertFalse(channels.containsKey("pageToken"))
     }
 
     @Test fun distinguishesQuotaRateNetworkAndKeyErrors() {
