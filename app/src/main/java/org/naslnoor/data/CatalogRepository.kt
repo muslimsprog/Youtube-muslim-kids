@@ -130,6 +130,20 @@ class CatalogRepository(
         return page
     }
 
+    suspend fun searchForParent(query: String, kind: SearchKind, page: String? = null): YoutubeSearchPage =
+        withContext(Dispatchers.IO) {
+            parents.requireAccess()
+            val term = query.trim()
+            require(term.length in 1..200)
+            val ticket = credentials()
+            val result = request(ticket) { api.search(term, kind, page, it) }
+            writes.withLock {
+                parents.requireAccess()
+                if (catalogVersion != ticket.revision) throw NoorFailure(Problem.UNAVAILABLE)
+                result
+            }
+        }
+
     suspend fun addChannel(input: String) = withContext(Dispatchers.IO) {
         parents.requireAccess()
         val ref = YoutubeLinks.channel(input) ?: throw NoorFailure(Problem.INVALID_LINK)

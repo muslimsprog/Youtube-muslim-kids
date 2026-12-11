@@ -20,6 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -70,6 +71,14 @@ fun ParentScreen(activity: MainActivity, vm: NoorViewModel) {
             read = { withContext(Dispatchers.IO) { readBackup(activity, uri) } },
             completed = { activity.applyLanguage(it.language) }
         )
+    }
+
+    if (vm.parentSearchOpen) {
+        ParentYoutubeSearch(state, vm.parentBusy, vm.repository::searchForParent,
+            addVideo = { vm.addVideo(it) {} }, addChannel = { vm.addChannel(it) {} },
+            preferences = { vm.backFromParents(); panel = Panel.SETTINGS },
+            showFamily = { vm.settings({ it.copy(demo = false) }) })
+        return
     }
 
     LazyColumn(Modifier.fillMaxSize().testTag("parent-content"),
@@ -182,8 +191,14 @@ private fun LazyListScope.contentControls(state: LibraryState, vm: NoorViewModel
     }
     item(key = "add") {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Button(onClick = vm::openParentSearch, modifier = Modifier.fillMaxWidth().testTag("parent-youtube-search"),
+                enabled = !vm.parentBusy) {
+                Icon(Icons.Default.Search, null)
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(R.string.youtube_search))
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { open(Input.CHANNEL) }, modifier = Modifier.weight(1f),
+                OutlinedButton(onClick = { open(Input.CHANNEL) }, modifier = Modifier.weight(1f),
                     enabled = !vm.parentBusy) {
                     Icon(Icons.Default.Add, null, Modifier.size(18.dp))
                     Spacer(Modifier.width(4.dp))

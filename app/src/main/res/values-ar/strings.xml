@@ -170,4 +170,13 @@
     <string name="privacy_agree">قرأت الشروط وسياسة الخصوصية وأوافق عليهما.</string>
     <string name="terms_notice">باستخدام ميزات YouTube في نسل نور توافق على بنود خدمة YouTube. قد يستخدم المشغّل ملفات تعريف الارتباط أو تقنيات مماثلة. لإزالة البيانات المحلية امسح مساحة تخزين التطبيق في إعدادات Android.</string>
     <string name="error_privacy">اقبل الشروط وسياسة الخصوصية في إعدادات الوالدين قبل الاتصال بـ YouTube.</string>
+    <string name="youtube_search">البحث في YouTube</string>
+    <string name="search_video_title">عنوان الفيديو</string>
+    <string name="search_channel_name">اسم القناة</string>
+    <string name="no_youtube_results">لم نعثر على نتائج في YouTube.</string>
+    <string name="more_search_results">المزيد من النتائج</string>
+    <string name="add_result">إضافة</string>
+    <string name="result_added">تمت الإضافة</string>
+    <string name="result_blocked">محظور</string>
+    <string name="show_family_catalog">إنهاء الوضع التجريبي وعرض مكتبة العائلة</string>
 </resources>

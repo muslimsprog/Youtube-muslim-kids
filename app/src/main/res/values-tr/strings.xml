@@ -170,4 +170,13 @@
     <string name="privacy_agree">Şartları ve gizlilik politikasını okudum ve kabul ediyorum.</string>
     <string name="terms_notice">Nasl Noor’daki YouTube özelliklerini kullanarak YouTube Hizmet Şartları’nı kabul edersiniz. Oynatıcı çerez veya benzer teknoloji kullanabilir. Tüm yerel verileri kaldırmak için Android ayarlarından uygulama depolamasını temizleyin.</string>
     <string name="error_privacy">YouTube’a bağlanmadan önce ebeveyn ayarlarında şartları ve gizlilik politikasını kabul edin.</string>
+    <string name="youtube_search">YouTube’da ara</string>
+    <string name="search_video_title">Video başlığı</string>
+    <string name="search_channel_name">Kanal adı</string>
+    <string name="no_youtube_results">YouTube’da sonuç bulunamadı.</string>
+    <string name="more_search_results">Daha fazla sonuç</string>
+    <string name="add_result">Ekle</string>
+    <string name="result_added">Eklendi</string>
+    <string name="result_blocked">Engellendi</string>
+    <string name="show_family_catalog">Demo modundan çık ve aile kitaplığını göster</string>
 </resources>

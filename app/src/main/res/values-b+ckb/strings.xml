@@ -170,4 +170,13 @@
     <string name="privacy_agree">مەرج و سیاسەتی تایبەتمەندیم خوێندەوە و پەسەندم کرد.</string>
     <string name="terms_notice">بە بەکارهێنانی تایبەتمەندییەکانی YouTube لە نەسڵی نوور مەرجەکانی YouTube پەسەند دەکەیت. پەخشکەر دەکرێت کوکی یان تەکنەلۆژیای هاوشێوە بەکاربهێنێت. بۆ سڕینەوەی داتای ناوخۆ، هەڵگرتەی بەرنامە لە Android پاک بکەرەوە.</string>
     <string name="error_privacy">پێش پەیوەندی بە YouTube مەرج و سیاسەتی تایبەتمەندی لە ڕێکخستنەکان پەسەند بکە.</string>
+    <string name="youtube_search">گەڕان لە YouTube</string>
+    <string name="search_video_title">ناونیشانی ڤیدیۆ</string>
+    <string name="search_channel_name">ناوی کەناڵ</string>
+    <string name="no_youtube_results">هیچ ئەنجامێک لە YouTube نەدۆزرایەوە.</string>
+    <string name="more_search_results">ئەنجامی زیاتر</string>
+    <string name="add_result">زیادکردن</string>
+    <string name="result_added">زیاد کرا</string>
+    <string name="result_blocked">بلۆک کراوە</string>
+    <string name="show_family_catalog">دەرچوون لە دۆخی نموونە و پیشاندانی کتێبخانەی خێزان</string>
 </resources>

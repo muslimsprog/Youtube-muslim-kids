@@ -170,4 +170,13 @@
     <string name="privacy_agree">I have read and accept the terms and privacy policy.</string>
     <string name="terms_notice">By using YouTube features in Nasl Noor you agree to the YouTube Terms of Service. The player may use cookies or similar technology. To remove all local data, clear this app’s storage in Android settings.</string>
     <string name="error_privacy">Accept the terms and privacy policy in parent settings before connecting to YouTube.</string>
+    <string name="youtube_search">Search YouTube</string>
+    <string name="search_video_title">Video title</string>
+    <string name="search_channel_name">Channel name</string>
+    <string name="no_youtube_results">No results on YouTube.</string>
+    <string name="more_search_results">More results</string>
+    <string name="add_result">Add</string>
+    <string name="result_added">Added</string>
+    <string name="result_blocked">Blocked</string>
+    <string name="show_family_catalog">Leave demo mode and show the family collection</string>
 </resources>

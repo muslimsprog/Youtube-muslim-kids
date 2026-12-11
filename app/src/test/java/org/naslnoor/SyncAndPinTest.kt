@@ -117,6 +117,48 @@ class SyncAndPinTest {
         assertFalse(gate.authorized)
     }
 
+    @Test fun onlyParentsCanSearchAndOnlySelectedResultsEnterTheCatalog() = runBlocking {
+        expect(Problem.PIN) { repository.searchForParent("science", SearchKind.VIDEO) }
+        assertEquals(0, api.searchRequests)
+        configure()
+        val search = repository.searchForParent(" science ", SearchKind.VIDEO)
+        assertEquals("science", api.lastTerm)
+        assertEquals(api.first, search.hits.single().id)
+        assertEquals(api.second, repository.searchForParent("science", SearchKind.VIDEO, search.next).hits.single().id)
+        val channel = repository.searchForParent("teacher", SearchKind.CHANNEL).hits.single()
+        assertTrue(repository.snapshot().management.channels.isEmpty())
+        assertTrue(repository.snapshot().catalog.search("science").second.isEmpty())
+        assertNull(repository.currentVideo(api.first))
+        expect(Problem.UNAVAILABLE) { repository.preparePlayback(api.first) }
+        expect(Problem.UNAVAILABLE) { repository.addVideo(api.first) } // disappeared since the search
+        api.available = setOf(api.first, api.second)
+        repository.addVideo(search.hits.single().id)
+        assertEquals(listOf(api.first), repository.snapshot().catalog.videos.map(Video::id))
+        api.head = listOf(api.second)
+        repository.block(api.second)
+        repository.addChannel(channel.id)
+        assertEquals(channel.id, repository.snapshot().catalog.channels.single().id)
+        assertNull(repository.currentVideo(api.second))
+        gate.lock()
+        expect(Problem.PIN) { repository.addVideo(api.second) }
+    }
+
+    @Test fun lockedSessionCannotReceiveAnInFlightSearchAndQuotaStopsMoreRequests() = runBlocking {
+        configure()
+        api.onSearch = gate::lock
+        expect(Problem.PIN) { repository.searchForParent("cloud", SearchKind.CHANNEL) }
+        assertTrue(gate.unlock("1084").accepted)
+        api.onSearch = {}
+        api.fail = NoorFailure(Problem.QUOTA, now + 5_000)
+        expect(Problem.QUOTA) { repository.searchForParent("cloud", SearchKind.CHANNEL) }
+        api.fail = null
+        expect(Problem.QUOTA) { repository.searchForParent("cloud", SearchKind.VIDEO) }
+        assertEquals(2, api.searchRequests)
+        now += 5_001
+        assertEquals(1, repository.searchForParent("cloud", SearchKind.VIDEO).hits.size)
+        assertTrue(repository.snapshot().catalog.videos.isEmpty())
+    }
+
     private suspend fun configure() {
         assertTrue(gate.setup("1084", "1084").accepted)
         repository.storeKey("personal-test-key-value")
@@ -152,6 +194,18 @@ private class FakeYoutube : YoutubeApi {
     var old = emptyList<String>()
     var fail: NoorFailure? = null
     var videoRequests = 0
+    var searchRequests = 0
+    var lastTerm = ""
+    var onSearch: () -> Unit = {}
+
+    override fun search(query: String, kind: SearchKind, page: String?, key: String): YoutubeSearchPage {
+        searchRequests++
+        lastTerm = query
+        onSearch()
+        fail?.let { throw it }
+        val id = if (kind == SearchKind.CHANNEL) channelId else if (page == null) first else second
+        return YoutubeSearchPage(listOf(YoutubeHit(id, query, "Channel", "")), if (page == null) "next" else null)
+    }
 
     override fun resolve(ref: ChannelRef, key: String, now: Long) = channel(now)
     override fun channels(ids: List<String>, key: String, now: Long) = ids.filter { it == channelId }.map { channel(now) }
