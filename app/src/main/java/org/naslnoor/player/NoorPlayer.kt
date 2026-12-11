@@ -56,10 +56,12 @@ internal fun YoutubePlayer(
     autoplayBlocked: () -> Unit,
     retry: () -> Unit,
     openYoutube: () -> Unit,
-    interceptResource: ((WebResourceRequest) -> WebResourceResponse?)? = null
+    interceptResource: ((WebResourceRequest) -> WebResourceResponse?)? = null,
+    onObservation: (PlaybackObservation) -> Unit = {}
 ) {
     var playback by remember { mutableStateOf(IFramePlayback()) }
     var ref by remember { mutableStateOf<YoutubeWebView?>(null) }
+    var mediaError by remember { mutableStateOf<Int?>(null) }
     val latestSignal by rememberUpdatedState(onSignal)
     val latestError by rememberUpdatedState(onError)
     val latestBlocked by rememberUpdatedState(autoplayBlocked)
@@ -71,19 +73,21 @@ internal fun YoutubePlayer(
         return true
     }
     Column {
-        AndroidView(
+        NativePlayerSlot(
+            host = host,
             modifier = modifier,
-            factory = {
+            create = {
                 val web = runCatching { YoutubeWebView(host) }.getOrElse {
                     host.window.decorView.post { latestError(YoutubePlayerError.WEBVIEW_UPDATE) }
-                    return@AndroidView View(host)
+                    return@NativePlayerSlot View(host)
                 }
                 ref = web
                 if (!YoutubeLinks.isVideoId(watch.id) ||
                     !WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
                     host.window.decorView.post { latestError(YoutubePlayerError.WEBVIEW_UPDATE) }
                 } else {
-                    configureYoutubeWebView(host, web, watch, language, host.playerFullscreen, interceptResource) { message ->
+                    configureYoutubeWebView(host, web, watch, language, host.playerFullscreen, interceptResource,
+                        mediaFailure = { mediaError = it }) { message ->
                         when (message.optString("event")) {
                             "ready" -> playback = playback.copy(apiReady = true)
                             "sample" -> {
@@ -98,7 +102,7 @@ internal fun YoutubePlayer(
                 }
                 web
             },
-            onRelease = { view ->
+            release = { view ->
                 host.hideFullscreen()
                 if (view is YoutubeWebView) view.releasePlayer()
             }
@@ -126,6 +130,9 @@ internal fun YoutubePlayer(
                 }
             }
         }
+    }
+    LaunchedEffect(playback.apiReady, playback.clockAdvanced, mediaError) {
+        onObservation(PlaybackObservation(playback.clockAdvanced, mediaError))
     }
     LaunchedEffect(watch.request, playback.reportedSelection) {
         if (!playback.reportedSelection) {

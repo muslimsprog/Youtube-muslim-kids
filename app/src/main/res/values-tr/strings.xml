@@ -179,4 +179,10 @@
     <string name="result_added">Eklendi</string>
     <string name="result_blocked">Engellendi</string>
     <string name="show_family_catalog">Demo modundan çık ve aile kitaplığını göster</string>
+    <string name="picture_check">Ses var ama görüntü yok</string>
+    <string name="picture_check_help">Bu beş saniyelik klip cihazda kayıtlıdır. Sarı bir kare soldan sağa hareket etmelidir. Kareyi görüyorsanız uygulama bu yerel klibi görüntüleyebiliyor. Ekran burada da siyahsa bu ekrandaki Android ve WebView sürümlerini bildirin.</string>
+    <string name="picture_check_device">Android %1$s  ·  WebView %2$s</string>
+    <string name="back_to_video">Videoya dön</string>
+    <string name="picture_check_clock">Son oynatmada YouTube oynatıcısının süresi ilerledi. Görüntüyü videoyu izleyerek kontrol edebilirsiniz.</string>
+    <string name="picture_check_network">Son oynatmada WebView bir YouTube medya isteği hatası bildirdi (%1$s).</string>
 </resources>

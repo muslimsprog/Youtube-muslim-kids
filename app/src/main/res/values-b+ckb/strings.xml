@@ -179,4 +179,10 @@
     <string name="result_added">زیاد کرا</string>
     <string name="result_blocked">بلۆک کراوە</string>
     <string name="show_family_catalog">دەرچوون لە دۆخی نموونە و پیشاندانی کتێبخانەی خێزان</string>
+    <string name="picture_check">دەنگ دەبیستم بەڵام وێنە نابینم</string>
+    <string name="picture_check_help">ئەم کلیپەی پێنج چرکەییە لەسەر ئامێرەکەت هەڵگیراوە. چوارگۆشەیەکی زەرد دەبێت لە چەپەوە بۆ ڕاست بجوڵێت. ئەگەر بینیت، ئەم کلیپە لە پەنجەرەی ڤیدیۆ کار دەکات. ئەگەر لێرەش ڕەش بوو، وەشانی Android و WebView کە لێرە نووسراوە بنێرە.</string>
+    <string name="picture_check_device">Android %1$s  ·  WebView %2$s</string>
+    <string name="back_to_video">گەڕانەوە بۆ ڤیدیۆ</string>
+    <string name="picture_check_clock">لە کۆتا پەخشدا کاتی پەخشکەری YouTube پێش کەوت. بە بینینی ڤیدیۆکە وێنەکە بپشکنە.</string>
+    <string name="picture_check_network">لە کۆتا پەخشدا WebView هەڵەیەکی وەرگرتنی میدیای YouTube تۆمار کرد (%1$s).</string>
 </resources>

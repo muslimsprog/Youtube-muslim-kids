@@ -179,4 +179,10 @@
     <string name="result_added">Added</string>
     <string name="result_blocked">Blocked</string>
     <string name="show_family_catalog">Leave demo mode and show the family collection</string>
+    <string name="picture_check">I hear sound but see no picture</string>
+    <string name="picture_check_help">This five-second clip is stored on the device. A yellow square should move from left to right. If you see it, this clip renders in the app’s video view. If it stays black here too, report the Android and WebView versions shown on this screen.</string>
+    <string name="picture_check_device">Android %1$s  ·  WebView %2$s</string>
+    <string name="back_to_video">Return to video</string>
+    <string name="picture_check_clock">The YouTube player clock advanced during the last playback. Only viewing the video confirms the picture.</string>
+    <string name="picture_check_network">During the last playback, WebView reported a YouTube media request failure (%1$s).</string>
 </resources>

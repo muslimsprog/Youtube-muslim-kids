@@ -4,6 +4,8 @@ import org.json.JSONObject
 import org.naslnoor.PlayerSignal
 import org.naslnoor.core.YoutubeLinks
 
+internal data class PlaybackObservation(val clockAdvanced: Boolean = false, val mediaError: Int? = null)
+
 internal data class IFramePlayback(
     val apiReady: Boolean = false,
     val selectedUrl: String? = null,

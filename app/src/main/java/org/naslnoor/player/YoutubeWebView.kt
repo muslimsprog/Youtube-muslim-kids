@@ -87,7 +87,7 @@ internal class YoutubeWebView(host: Activity) : WebView(host) {
             evaluateJavascript("requestPause()", null)
             stopLoading()
         }
-        // AndroidView removes its child after releasing the composition holder.
+        // WebView.destroy() must run after the view has left the window.
         doOnDetach { mainThread.post { destroy() } }
     }
 }
@@ -100,6 +100,7 @@ internal fun configureYoutubeWebView(
     language: String,
     fullscreen: PlayerFullscreen,
     interceptResource: ((WebResourceRequest) -> WebResourceResponse?)?,
+    mediaFailure: (Int) -> Unit = {},
     receive: (JSONObject) -> Unit
 ) {
     val origin = "https://${host.packageName}"
@@ -143,10 +144,12 @@ internal fun configureYoutubeWebView(
 
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
             if (isPlayerStartupRequest(request, watch.id)) reportError(YoutubePlayerError.CONNECTION)
+            else if (web.acceptsMessages && isYoutubeMediaHost(request.url.host)) mediaFailure(error.errorCode)
         }
 
         override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
             if (isPlayerStartupRequest(request, watch.id)) reportError(YoutubePlayerError.CONNECTION)
+            else if (web.acceptsMessages && isYoutubeMediaHost(request.url.host)) mediaFailure(response.statusCode)
         }
 
         override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
@@ -200,6 +203,8 @@ internal fun configureYoutubeWebView(
     }
     web.loadWhenMeasured(documentUrl)
 }
+
+internal fun isYoutubeMediaHost(host: String?) = host == "googlevideo.com" || host?.endsWith(".googlevideo.com") == true
 
 private fun isPlayerStartupRequest(request: WebResourceRequest, videoId: String): Boolean {
     if (request.isForMainFrame) return true

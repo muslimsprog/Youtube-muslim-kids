@@ -179,4 +179,10 @@
     <string name="result_added">افزوده شد</string>
     <string name="result_blocked">مسدود است</string>
     <string name="show_family_catalog">خروج از حالت نمونه و نمایش فهرست خانواده</string>
+    <string name="picture_check">صدا هست ولی تصویر ندارم</string>
+    <string name="picture_check_help">این کلیپ ۵ ثانیه‌ای روی گوشی ذخیره شده است. باید یک مربع زرد از چپ به راست حرکت کند. اگر مربع را دیدید، گوشی این کلیپ را در نمای پخش نسل نور نمایش می‌دهد. اگر اینجا هم تصویر سیاه است، نسخهٔ Android و WebView نوشته‌شده روی همین صفحه را گزارش کنید.</string>
+    <string name="picture_check_device">Android %1$s  ·  WebView %2$s</string>
+    <string name="back_to_video">بازگشت به ویدئو</string>
+    <string name="picture_check_clock">در آخرین پخش، زمان ویدئو در پخش‌کنندهٔ YouTube جلو رفت. نمایش تصویر را می‌توانید با مشاهدهٔ خود ویدئو بررسی کنید.</string>
+    <string name="picture_check_network">در آخرین پخش، WebView یک خطای دریافت رسانه از YouTube ثبت کرد (%1$s).</string>
 </resources>

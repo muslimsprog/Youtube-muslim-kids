@@ -20,7 +20,7 @@ import org.naslnoor.Watch
 
 internal const val PROBE_VIDEO = "M7lc1UVf-VE"
 
-/** The debug variant compares a native view hierarchy with the production Compose host. */
+/** The debug variant exercises the WebView without the production watch layout. */
 class PlaybackProbeActivity : ComponentActivity() {
     private val fullscreen = PlayerFullscreen(this)
     internal val isPlayerFullscreen get() = fullscreen.isShowing
