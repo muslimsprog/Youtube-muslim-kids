@@ -10,6 +10,8 @@ import android.net.Uri
 import android.view.Surface
 import android.view.TextureView
 import android.view.View
+import android.view.ViewGroup
+import android.view.KeyEvent
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import androidx.annotation.RawRes
@@ -25,6 +27,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -37,6 +41,7 @@ import org.naslnoor.PlayerSignal
 import org.naslnoor.R
 import org.naslnoor.Watch
 import org.naslnoor.core.YoutubeLinks
+import org.naslnoor.ui.tvFocusHighlight
 
 internal object YoutubePlayerError {
     const val WEBVIEW_UPDATE = -2
@@ -70,6 +75,34 @@ internal fun YoutubePlayer(
         web.evaluateJavascript("requestPlay(${JSONObject.quote(url)})", null)
         return true
     }
+    fun pause(): Boolean {
+        val web = ref?.takeIf { it.acceptsMessages } ?: return false
+        web.evaluateJavascript("requestPause()", null)
+        return true
+    }
+    fun seek(seconds: Int): Boolean {
+        val web = ref?.takeIf { it.acceptsMessages } ?: return false
+        val url = playback.selectedUrl ?: return false
+        if (!host.playerMayStart() || !moreThanHalfVisible(web)) return false
+        web.evaluateJavascript("requestSeek(${JSONObject.quote(url)},$seconds)", null)
+        return true
+    }
+    val toggle = { if (playback.playing) pause() else play() }
+    TvMediaControls(host) { code ->
+        when (code) {
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> toggle()
+            KeyEvent.KEYCODE_MEDIA_PLAY -> play()
+            KeyEvent.KEYCODE_MEDIA_PAUSE -> pause()
+            KeyEvent.KEYCODE_MEDIA_REWIND -> seek(-10)
+            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> seek(10)
+            else -> false
+        }
+    }
+    val playFocus = remember { FocusRequester() }
+    val readyForRemote = playback.selectedUrl != null
+    LaunchedEffect(host.isTelevision, readyForRemote) {
+        if (host.isTelevision && readyForRemote) playFocus.requestFocus()
+    }
     Column {
         NativePlayerSlot(
             host = host,
@@ -80,6 +113,10 @@ internal fun YoutubePlayer(
                     return@NativePlayerSlot View(host)
                 }
                 ref = web
+                if (host.isTelevision) {
+                    web.isFocusable = false
+                    web.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+                }
                 if (!YoutubeLinks.isVideoId(watch.id) ||
                     !WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
                     host.window.decorView.post { latestError(YoutubePlayerError.WEBVIEW_UPDATE) }
@@ -108,20 +145,32 @@ internal fun YoutubePlayer(
             LinearProgressIndicator(Modifier.fillMaxWidth())
             Text(stringResource(R.string.watch_player_loading), Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
         } else {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                FilledTonalButton(
-                    enabled = playback.selectedUrl != null,
-                    onClick = {
-                        if (playback.playing) ref?.takeIf { it.acceptsMessages }?.evaluateJavascript("requestPause()", null)
-                        else if (!play()) latestBlocked()
+            if (host.isTelevision) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    FilledTonalButton(onClick = { if (!toggle()) latestBlocked() },
+                        modifier = Modifier.focusRequester(playFocus).tvFocusHighlight(), enabled = readyForRemote) {
+                        Text(stringResource(if (playback.playing) R.string.pause else R.string.watch_play_video))
                     }
-                ) {
+                    TextButton({ seek(-10) }, Modifier.tvFocusHighlight(), enabled = readyForRemote) {
+                        Text(stringResource(R.string.tv_back_ten))
+                    }
+                    TextButton({ seek(10) }, Modifier.tvFocusHighlight(), enabled = readyForRemote) {
+                        Text(stringResource(R.string.tv_forward_ten))
+                    }
+                }
+                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(host::toggleTvPlayer, Modifier.tvFocusHighlight()) {
+                        Text(stringResource(if (host.expandedTvPlayer) R.string.tv_exit_fullscreen else R.string.tv_fullscreen))
+                    }
+                    TextButton(retry, Modifier.tvFocusHighlight()) { Text(stringResource(R.string.retry)) }
+                }
+            } else Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                FilledTonalButton(enabled = readyForRemote, onClick = { if (!toggle()) latestBlocked() }) {
                     Text(stringResource(if (playback.playing) R.string.pause else R.string.watch_play_video))
                 }
-                TextButton(onClick = retry) {
-                    Text(stringResource(R.string.retry))
-                }
+                TextButton(onClick = retry) { Text(stringResource(R.string.retry)) }
                 if (openYoutube != null) TextButton(onClick = openYoutube, modifier = Modifier.weight(1f)) {
                     Text(stringResource(R.string.watch_open_youtube))
                 }
@@ -145,6 +194,19 @@ internal fun YoutubePlayer(
     }
 }
 
+@Composable
+private fun TvMediaControls(host: MainActivity?, onKey: (Int) -> Boolean) {
+    val latest by rememberUpdatedState(onKey)
+    if (host?.isTelevision == true) DisposableEffect(host) {
+        val listener: (Int) -> Boolean = { latest(it) }
+        host.onTvMediaKey = listener
+        onDispose {
+            if (host.onTvMediaKey === listener) host.onTvMediaKey = null
+            host.hideFullscreen()
+        }
+    }
+}
+
 private fun moreThanHalfVisible(view: View): Boolean {
     if (!view.isShown || view.width == 0 || view.height == 0) return false
     val rect = Rect()
@@ -159,7 +221,8 @@ fun SamplePlayer(
     startAt: Double,
     autoplay: Boolean,
     onSignal: (PlayerSignal) -> Unit,
-    onError: (Int) -> Unit
+    onError: (Int) -> Unit,
+    host: MainActivity? = null
 ) {
     var player by remember { mutableStateOf<SampleVideo?>(null) }
     var playing by remember { mutableStateOf(false) }
@@ -167,6 +230,30 @@ fun SamplePlayer(
     var ended by remember { mutableStateOf(false) }
     val latestSignal by rememberUpdatedState(onSignal)
     val latestError by rememberUpdatedState(onError)
+    val togglePlayback = {
+        player?.let { video ->
+            if (playing) {
+                video.pause()
+                latestSignal(PlayerSignal(null, 2, video.position, video.duration))
+            } else {
+                video.play(fromBeginning = ended)
+                ended = false
+            }
+            playing = video.playing
+        }
+    }
+    TvMediaControls(host) { code ->
+        when (code) {
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> { togglePlayback(); ready }
+            KeyEvent.KEYCODE_MEDIA_PLAY -> { if (!playing) togglePlayback(); ready }
+            KeyEvent.KEYCODE_MEDIA_PAUSE -> { if (playing) togglePlayback(); ready }
+            else -> false
+        }
+    }
+    val playFocus = remember { FocusRequester() }
+    LaunchedEffect(host, ready) {
+        if (host?.isTelevision == true && ready) playFocus.requestFocus()
+    }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         AndroidView(
             modifier = modifier,
@@ -184,21 +271,15 @@ fun SamplePlayer(
             },
             onRelease = { it.close() }
         )
-        OutlinedButton(
-            modifier = Modifier.fillMaxWidth(),
-            enabled = ready,
-            onClick = {
-                val video = player ?: return@OutlinedButton
-                if (playing) {
-                    video.pause()
-                    latestSignal(PlayerSignal(null, 2, video.position, video.duration))
-                } else {
-                    video.play(fromBeginning = ended)
-                    ended = false
-                }
-                playing = video.playing
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(modifier = Modifier.weight(1f).focusRequester(playFocus).tvFocusHighlight(),
+                enabled = ready, onClick = { togglePlayback() }) {
+                Text(stringResource(if (playing) R.string.pause else R.string.play_sample))
             }
-        ) { Text(stringResource(if (playing) R.string.pause else R.string.play_sample)) }
+            if (host?.isTelevision == true) TextButton(host::toggleTvPlayer, Modifier.tvFocusHighlight()) {
+                Text(stringResource(if (host.expandedTvPlayer) R.string.tv_exit_fullscreen else R.string.tv_fullscreen))
+            }
+        }
     }
     LaunchedEffect(player) {
         while (true) {

@@ -3,7 +3,10 @@ package org.naslnoor
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
+import android.app.UiModeManager
+import android.content.pm.PackageManager
 import android.os.Bundle
+import android.view.KeyEvent
 import android.os.LocaleList
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -20,6 +23,13 @@ class MainActivity : ComponentActivity() {
     private val model: NoorViewModel by viewModels()
     var fullscreen by mutableStateOf(false)
         private set
+    val isTelevision: Boolean
+        get() = getSystemService(UiModeManager::class.java).currentModeType == Configuration.UI_MODE_TYPE_TELEVISION ||
+            packageManager.hasSystemFeature(PackageManager.FEATURE_LEANBACK)
+
+    var expandedTvPlayer by mutableStateOf(false)
+        private set
+    internal var onTvMediaKey: ((Int) -> Boolean)? = null
     internal val playerFullscreen = PlayerFullscreen(this) { fullscreen = it }
     private var resumed = false
 
@@ -73,7 +83,29 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    fun hideFullscreen() = playerFullscreen.hide()
+    fun toggleTvPlayer() {
+        if (isTelevision) expandedTvPlayer = !expandedTvPlayer
+    }
+
+    fun hideFullscreen() {
+        expandedTvPlayer = false
+        playerFullscreen.hide()
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (isTelevision && event.keyCode in tvMediaKeys &&
+            (event.action == KeyEvent.ACTION_UP || event.repeatCount == 0) &&
+            (event.action == KeyEvent.ACTION_DOWN || event.action == KeyEvent.ACTION_UP)) {
+            if (event.action == KeyEvent.ACTION_DOWN && onTvMediaKey != null) return true
+            if (event.action == KeyEvent.ACTION_UP && onTvMediaKey?.invoke(event.keyCode) == true) return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    private companion object {
+        val tvMediaKeys = setOf(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY,
+            KeyEvent.KEYCODE_MEDIA_PAUSE, KeyEvent.KEYCODE_MEDIA_REWIND, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD)
+    }
 
     private fun ingest(intent: Intent?) {
         if (intent?.action == Intent.ACTION_SEND && intent.type == "text/plain") {

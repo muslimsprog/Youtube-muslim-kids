@@ -189,4 +189,8 @@
     <string name="add_youtube_playlist">افزودن کل پلی‌لیست</string>
     <string name="approve_youtube_playlist_body">همهٔ صفحه‌های پلی‌لیست بررسی می‌شوند. ویدیوهای قابل‌پخش و مسدودنشده در یک فهرست پخش در کتابخانه ذخیره می‌شوند.</string>
     <string name="playlist_imported">پلی‌لیست با %1$d ویدیو در کتابخانه ذخیره شد.</string>
+    <string name="tv_back_ten">۱۰ ث عقب</string>
+    <string name="tv_forward_ten">۱۰ ث جلو</string>
+    <string name="tv_fullscreen">بزرگ‌نمایی پخش</string>
+    <string name="tv_exit_fullscreen">بازگشت به نمای عادی</string>
 </resources>

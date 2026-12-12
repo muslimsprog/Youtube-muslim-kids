@@ -43,29 +43,36 @@ fun WatchScreen(activity: MainActivity, vm: NoorViewModel, watch: Watch, catalog
     val video = catalog.find(watch.id) ?: watch.video
     var showDescription by remember(watch.id) { mutableStateOf(false) }
     val related = remember(video, catalog) { video?.let(catalog::related).orEmpty() }
-    WatchLayout(player = { size -> PlaybackPanel(activity, vm, watch, video, size) }) {
+    WatchLayout(player = { size -> PlaybackPanel(activity, vm, watch, video, size) }, expanded = activity.expandedTvPlayer) {
         WatchDetails(video, related, catalog, vm, onMenu, showDescription, { showDescription = !showDescription },
             Modifier.fillMaxSize())
     }
 }
 
 @Composable
-internal fun WatchLayout(player: @Composable (Modifier) -> Unit, details: @Composable () -> Unit) {
+internal fun WatchLayout(
+    player: @Composable (Modifier) -> Unit, expanded: Boolean = false, details: @Composable () -> Unit
+) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        val wide = maxWidth >= 650.dp && maxHeight < 530.dp
-        val height = if (wide) (maxHeight - 68.dp).coerceAtLeast(200.dp)
-            else (maxWidth / (16f / 9f)).coerceIn(200.dp, 360.dp)
+        val tv = LocalTvMode.current
+        val wide = !expanded && maxWidth >= 650.dp && (tv || maxHeight < 530.dp)
+        val height = when {
+            expanded -> (maxHeight - 112.dp).coerceAtLeast(160.dp)
+            wide && tv -> minOf((maxWidth * .57f) / (16f / 9f), maxHeight - 112.dp).coerceAtLeast(160.dp)
+            wide -> (maxHeight - 68.dp).coerceAtLeast(200.dp)
+            else -> (maxWidth / (16f / 9f)).coerceIn(200.dp, 360.dp)
+        }
         // Measure and move the same player on rotation so its WebView can keep the session.
         Layout(content = {
             Box(Modifier.padding(start = if (wide) 10.dp else 0.dp, top = if (wide) 6.dp else 0.dp)) {
                 player(Modifier.fillMaxWidth().height(height))
             }
-            Box { details() }
+            Box { if (!expanded) details() }
         }) { children, bounds ->
             val panelWidth = if (wide) (maxWidth * .57f).roundToPx() else bounds.maxWidth
             val panel = children[0].measure(Constraints(panelWidth, panelWidth, 0, bounds.maxHeight))
             val detailsWidth = bounds.maxWidth - if (wide) panelWidth else 0
-            val detailsHeight = bounds.maxHeight - if (wide) 0 else panel.height
+            val detailsHeight = if (expanded) 0 else bounds.maxHeight - if (wide) 0 else panel.height
             val rest = children[1].measure(Constraints.fixed(detailsWidth, detailsHeight))
             layout(bounds.maxWidth, bounds.maxHeight) {
                 panel.placeRelative(0, if (wide) (bounds.maxHeight - panel.height) / 2 else 0)
@@ -88,7 +95,8 @@ private fun PlaybackPanel(activity: MainActivity, vm: NoorViewModel, watch: Watc
                     else -> R.raw.demo_dawn
                 }
                 SamplePlayer(size.background(Color.Black), resource, watch.startAt, watch.autoplay,
-                    { vm.onSignal(watch.request, it) }, { vm.onPlayerError(watch.request, it) })
+                    { vm.onSignal(watch.request, it) }, { vm.onPlayerError(watch.request, it) },
+                    host = activity)
             }
             validVideo != null -> Column {
                 YoutubePlayer(activity, watch, vm.state?.settings?.language ?: "fa", size,
@@ -174,7 +182,7 @@ private fun WatchDetails(video: Video?, related: List<Video>, catalog: Catalog, 
                     IconButton({ onMenu(video.id) }) { Icon(Icons.Default.MoreVert, stringResource(R.string.more)) }
                 }
                 if (video.description.isNotBlank()) Surface(color = MaterialTheme.colorScheme.surfaceContainer,
-                    shape = RoundedCornerShape(15.dp), modifier = Modifier.fillMaxWidth().clickable(onClick = toggleDescription)) {
+                    shape = RoundedCornerShape(15.dp), modifier = Modifier.fillMaxWidth().tvFocusHighlight().clickable(onClick = toggleDescription)) {
                     Column(Modifier.padding(13.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(stringResource(R.string.description), style = MaterialTheme.typography.titleSmall)
                         val text = if (descriptionOpen) descriptionWithLinks(video.description, vm::requestExternal)
@@ -187,7 +195,7 @@ private fun WatchDetails(video: Video?, related: List<Video>, catalog: Catalog, 
         }
         if (related.isNotEmpty()) item(key = "related-title") { Heading(R.string.up_next) }
         items(related, key = Video::id) { next ->
-            Row(Modifier.fillMaxWidth().clickable(onClick = {
+            Row(Modifier.fillMaxWidth().tvFocusHighlight().clickable(onClick = {
                 vm.startWatch(next.id, queue.dropWhile { it != next.id }.drop(1))
             }).padding(vertical = 3.dp), horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically) {

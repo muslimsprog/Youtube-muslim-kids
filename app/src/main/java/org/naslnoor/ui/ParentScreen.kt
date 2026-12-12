@@ -80,7 +80,7 @@ fun ParentScreen(activity: MainActivity, vm: NoorViewModel) {
             showFamily = { vm.settings({ it.copy(demo = false) }) },
             loadVideo = vm.repository::previewVideo, loadChannel = vm.repository::previewChannel,
             loadPlaylist = vm.repository::previewPlaylist, importPlaylist = vm::importPlaylist,
-            fullscreen = activity.fullscreen,
+            fullscreen = activity.fullscreen || activity.expandedTvPlayer, expanded = activity.expandedTvPlayer,
             previewPlayer = { video, size -> ParentPreviewPlayer(activity, video, state.settings.language, size) })
         return
     }
@@ -369,7 +369,7 @@ private fun LazyListScope.parentPreferences(state: LibraryState, vm: NoorViewMod
 private fun ParentRow(title: String, subtitle: String? = null, onClick: (() -> Unit)? = null,
                       leading: (@Composable () -> Unit)? = null, trailing: (@Composable () -> Unit)? = null) {
     Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer,
-        modifier = Modifier.fillMaxWidth().then(if (onClick == null) Modifier else Modifier.clickable(onClick = onClick))) {
+        modifier = Modifier.fillMaxWidth().then(if (onClick == null) Modifier else Modifier.tvFocusHighlight().clickable(onClick = onClick))) {
         Row(Modifier.padding(start = 14.dp, end = if (trailing == null) 14.dp else 5.dp, top = 11.dp, bottom = 11.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
             leading?.invoke()
@@ -479,7 +479,7 @@ private fun <T> ChoiceDialog(@StringRes title: Int, value: T, choices: List<Pair
     AlertDialog(onDismissRequest = close, title = { Text(stringResource(title)) }, text = {
         Column {
             choices.forEach { (entry, label) ->
-                Row(Modifier.fillMaxWidth().clickable { change(entry) }, verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().tvFocusHighlight().clickable { change(entry) }, verticalAlignment = Alignment.CenterVertically) {
                     RadioButton(value == entry, onClick = { change(entry) })
                     Text(label)
                 }

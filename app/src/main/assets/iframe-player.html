@@ -41,6 +41,16 @@
   function requestPause() {
     if (initialized && player) player.pauseVideo();
   }
+  function requestSeek(expectedUrl, offset) {
+    if (!initialized || !player || typeof expectedUrl !== 'string' ||
+        document.visibilityState !== 'visible' || player.getVideoUrl() !== expectedUrl ||
+        (offset !== -10 && offset !== 10)) return;
+    const duration = player.getDuration();
+    const target = player.getCurrentTime() + offset;
+    if (Number.isFinite(target) && Number.isFinite(duration) && duration > 0) {
+      player.seekTo(Math.max(0, Math.min(duration, target)), true);
+    }
+  }
   function onYouTubeIframeAPIReady() {
     iframe.src = 'https://www.youtube-nocookie.com/embed/' + settings.video + '?' + query.toString();
     player = new YT.Player('video', {events: {

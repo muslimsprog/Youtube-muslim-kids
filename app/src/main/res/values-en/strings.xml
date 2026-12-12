@@ -189,4 +189,8 @@
     <string name="add_youtube_playlist">Add entire playlist</string>
     <string name="approve_youtube_playlist_body">All playlist pages will be checked. Playable, unblocked videos will be saved as a playlist in the library.</string>
     <string name="playlist_imported">Playlist saved to the library with %1$d videos.</string>
+    <string name="tv_back_ten">Back 10s</string>
+    <string name="tv_forward_ten">Ahead 10s</string>
+    <string name="tv_fullscreen">Expand player</string>
+    <string name="tv_exit_fullscreen">Exit expanded player</string>
 </resources>

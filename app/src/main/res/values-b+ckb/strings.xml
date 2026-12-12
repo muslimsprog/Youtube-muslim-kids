@@ -189,4 +189,8 @@
     <string name="add_youtube_playlist">زیادکردنی تەواوی لیستی پەخش</string>
     <string name="approve_youtube_playlist_body">هەموو پەڕەکانی لیست پشکنین دەکرێن. ڤیدیۆ پەخشکراو و بلۆکنەکراوەکان لە لیستێکدا لە کتێبخانە هەڵدەگیرێن.</string>
     <string name="playlist_imported">لیستی پەخش بە %1$d ڤیدیۆ لە کتێبخانە هەڵگیرا.</string>
+    <string name="tv_back_ten">١٠ چرکە دواوە</string>
+    <string name="tv_forward_ten">١٠ چرکە پێشەوە</string>
+    <string name="tv_fullscreen">گەورەکردنی پەخشکەر</string>
+    <string name="tv_exit_fullscreen">گەڕانەوە بۆ دیمەنی ئاسایی</string>
 </resources>

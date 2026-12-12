@@ -44,7 +44,7 @@ internal fun ParentYoutubeSearch(
     loadChannel: suspend (String, String?) -> ChannelPreview,
     loadPlaylist: suspend (String, String?) -> PlaylistPreview,
     importPlaylist: (String) -> Unit,
-    fullscreen: Boolean = false,
+    fullscreen: Boolean = false, expanded: Boolean = false,
     previewPlayer: @Composable (Video, Modifier) -> Unit
 ) {
     var query by remember { mutableStateOf("") }
@@ -129,7 +129,7 @@ internal fun ParentYoutubeSearch(
             } }
             openedVideo?.let { hit -> key(hit.id) {
                 VideoReview(hit.id, loadVideo, adding,
-                    status = when (hit.id) { in blocked -> R.string.result_blocked; in approved -> R.string.result_added; else -> null },
+                    expanded = expanded, status = when (hit.id) { in blocked -> R.string.result_blocked; in approved -> R.string.result_added; else -> null },
                     addVideo = { addVideo(hit.id) },
                     addChannel = { video ->
                         confirmChannel = YoutubeHit(video.channelId, video.channelTitle, "", "")
@@ -198,7 +198,7 @@ internal fun ParentYoutubeSearch(
                 } else if (kind == SearchKind.VIDEO) {
                     when (hit.id) { in blocked -> R.string.result_blocked; in approved -> R.string.result_added; else -> null }
                 } else null
-                Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable {
+                Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).tvFocusHighlight().clickable {
                     keyboard?.hide()
                     if (kind == SearchKind.VIDEO) openedVideo = hit else openedCollection = kind to hit
                 }.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(9.dp),

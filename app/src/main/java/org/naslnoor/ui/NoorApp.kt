@@ -18,6 +18,8 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -71,7 +73,7 @@ fun NoorApp(activity: MainActivity, vm: NoorViewModel) {
             else -> vm.selectTab(Tab.HOME)
         }
     }
-    BackHandler(activity.fullscreen) { activity.hideFullscreen() }
+    BackHandler(activity.fullscreen || activity.expandedTvPlayer) { activity.hideFullscreen() }
 
     val mode = state?.settings?.theme ?: ThemeMode.SYSTEM
     SideEffect {
@@ -83,11 +85,14 @@ fun NoorApp(activity: MainActivity, vm: NoorViewModel) {
         }
     }
 
-    CompositionLocalProvider(LocalLayoutDirection provides if (rtl) LayoutDirection.Rtl else LayoutDirection.Ltr) {
+    CompositionLocalProvider(LocalLayoutDirection provides if (rtl) LayoutDirection.Rtl else LayoutDirection.Ltr,
+        LocalTvMode provides activity.isTelevision) {
         NoorTheme(mode) {
             Scaffold(
+                modifier = if (activity.isTelevision && !activity.expandedTvPlayer)
+                    Modifier.padding(horizontal = 24.dp, vertical = 12.dp) else Modifier,
                 topBar = {
-                    MainBar(
+                    if (!activity.expandedTvPlayer) MainBar(
                         title = when {
                             vm.parentPage && vm.parentAuthorized && vm.parentSearchOpen -> R.string.youtube_search
                             vm.parentPage -> R.string.parents
@@ -152,15 +157,15 @@ private fun MainBar(title: Int, showBack: Boolean, onBack: () -> Unit, openSearc
             }
         },
         navigationIcon = {
-            if (showBack) IconButton(onBack) {
+            if (showBack) IconButton(onBack, Modifier.tvFocusHighlight()) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, stringResource(R.string.back))
             }
         },
         actions = {
-            IconButton(openPrivacy) { Icon(Icons.Default.Info, stringResource(R.string.privacy), Modifier.size(20.dp)) }
+            IconButton(openPrivacy, Modifier.tvFocusHighlight()) { Icon(Icons.Default.Info, stringResource(R.string.privacy), Modifier.size(20.dp)) }
             if (!showBack) {
-                IconButton(openSearch) { Icon(Icons.Default.Search, stringResource(R.string.search)) }
-                IconButton(openParents) { Icon(Icons.Default.Settings, stringResource(R.string.parents)) }
+                IconButton(openSearch, Modifier.tvFocusHighlight()) { Icon(Icons.Default.Search, stringResource(R.string.search)) }
+                IconButton(openParents, Modifier.tvFocusHighlight()) { Icon(Icons.Default.Settings, stringResource(R.string.parents)) }
                 Spacer(Modifier.width(4.dp))
             }
         },
@@ -179,6 +184,9 @@ fun BrandMark(size: Int = 36) {
 
 @Composable
 private fun NoorNavigation(selected: Tab, change: (Tab) -> Unit) {
+    val tv = LocalTvMode.current
+    val initialFocus = remember { FocusRequester() }
+    LaunchedEffect(tv) { if (tv) initialFocus.requestFocus() }
     val items = listOf(
         Triple(Tab.HOME, R.string.home, Icons.Default.Home),
         Triple(Tab.CHANNELS, R.string.channels, Icons.Default.PlayArrow),
@@ -191,6 +199,7 @@ private fun NoorNavigation(selected: Tab, change: (Tab) -> Unit) {
     ) {
         items.forEach { (tab, label, icon) ->
             NavigationBarItem(selected = selected == tab, onClick = { change(tab) },
+                modifier = (if (tv && selected == tab) Modifier.focusRequester(initialFocus) else Modifier).tvFocusHighlight(),
                 icon = { Icon(icon, null) }, label = { Text(stringResource(label), maxLines = 1) },
                 colors = NavigationBarItemDefaults.colors(indicatorColor = MaterialTheme.colorScheme.primaryContainer))
         }

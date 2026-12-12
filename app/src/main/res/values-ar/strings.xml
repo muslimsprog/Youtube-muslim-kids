@@ -189,4 +189,8 @@
     <string name="add_youtube_playlist">إضافة قائمة التشغيل كاملة</string>
     <string name="approve_youtube_playlist_body">سيتم فحص كل صفحات القائمة. تُحفظ الفيديوهات القابلة للتشغيل وغير المحظورة في قائمة بالمكتبة.</string>
     <string name="playlist_imported">حُفظت قائمة التشغيل في المكتبة وتضم %1$d فيديو.</string>
+    <string name="tv_back_ten">رجوع ١٠ ث</string>
+    <string name="tv_forward_ten">تقديم ١٠ ث</string>
+    <string name="tv_fullscreen">توسيع المشغّل</string>
+    <string name="tv_exit_fullscreen">خروج من العرض الموسّع</string>
 </resources>

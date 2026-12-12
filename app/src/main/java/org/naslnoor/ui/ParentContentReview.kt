@@ -26,7 +26,7 @@ import org.naslnoor.problemText
 internal fun VideoReview(
     id: String, load: suspend (String) -> Video, adding: Boolean, @StringRes status: Int?,
     addVideo: () -> Unit, addChannel: (Video) -> Unit, canAddChannel: (String) -> Boolean,
-    addPlaylist: (() -> Unit)? = null, player: @Composable (Video, Modifier) -> Unit
+    addPlaylist: (() -> Unit)? = null, expanded: Boolean = false, player: @Composable (Video, Modifier) -> Unit
 ) {
     var video by remember(id) { mutableStateOf<Video?>(null) }
     var error by remember(id) { mutableStateOf<Problem?>(null) }
@@ -41,7 +41,7 @@ internal fun VideoReview(
         }
         return
     }
-    WatchLayout(player = { player(current, it) }) {
+    WatchLayout(player = { player(current, it) }, expanded = expanded) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             item {
@@ -106,7 +106,7 @@ internal fun CollectionReview(
                 if (adding) LinearProgressIndicator(Modifier.fillMaxWidth())
             }
             items(current.videos, key = Video::id) { video ->
-                Column(Modifier.fillMaxWidth().clickable { openVideo(video) }.padding(bottom = 8.dp)) {
+                Column(Modifier.fillMaxWidth().tvFocusHighlight().clickable { openVideo(video) }.padding(bottom = 8.dp)) {
                     Thumbnail(video, Modifier.fillMaxWidth().aspectRatio(16f / 9f))
                     Text(video.title, style = MaterialTheme.typography.titleMedium)
                     VideoMeta(video)

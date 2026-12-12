@@ -30,6 +30,7 @@ function load(start = 0, loadApi = true) {
     getDuration: () => 90,
     pauseVideo: () => calls.push('pause'),
     playVideo: () => calls.push('play'),
+    seekTo: (seconds, allowSeekAhead) => calls.push(['seek', seconds, allowSeekAhead]),
     cueVideoById: (options) => calls.push(['cue', options.videoId, options.startSeconds]),
   };
   let events;
@@ -104,4 +105,17 @@ test('forwards player changes and errors for native revalidation', () => {
   context.requestPause();
   pageHide();
   assert.deepEqual(calls, ['play', 'pause', 'pause']);
+});
+
+
+test('remote seek is limited to the visible selected video and ten-second steps', () => {
+  const { calls, events, player, context, document } = load();
+  events.onReady({ target: player });
+  context.requestSeek(player.url, -10);
+  context.requestSeek(player.url, 10);
+  context.requestSeek(player.url, 15);
+  context.requestSeek('https://www.youtube.com/watch?v=abcdefghijk', 10);
+  document.visibilityState = 'hidden';
+  context.requestSeek(player.url, 10);
+  assert.deepEqual(calls, [['seek', 2, true], ['seek', 22, true]]);
 });

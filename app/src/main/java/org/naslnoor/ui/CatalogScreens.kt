@@ -284,7 +284,7 @@ fun LibraryScreen(vm: NoorViewModel, catalog: Catalog, onMenu: (String) -> Unit)
 
 @Composable
 private fun ContentGrid(content: LazyGridScope.() -> Unit) {
-    LazyVerticalGrid(columns = GridCells.Adaptive(minSize = 318.dp),
+    LazyVerticalGrid(columns = GridCells.Adaptive(minSize = if (LocalTvMode.current) 250.dp else 318.dp),
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 18.dp, top = 2.dp),
         horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -328,7 +328,7 @@ fun VideoCard(video: Video, channel: Channel?, history: History? = null, onClick
         modifier = Modifier.fillMaxWidth().testTag("video-card-${video.id}")) {
         Column {
             Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                .clickable(onClick = onClick)) {
+                .tvFocusHighlight().clickable(onClick = onClick)) {
                 Thumbnail(video, Modifier.matchParentSize())
                 if (history != null && !history.completed && video.durationSeconds > 0) {
                     LinearProgressIndicator(progress = { (history.position / video.durationSeconds).toFloat().coerceIn(0f, 1f) },
@@ -346,13 +346,14 @@ fun VideoCard(video: Video, channel: Channel?, history: History? = null, onClick
             Row(Modifier.fillMaxWidth().padding(start = 12.dp, top = 10.dp, bottom = 11.dp, end = 4.dp),
                 verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                 Avatar(channel, video.channelTitle, Modifier.size(37.dp))
-                Column(Modifier.weight(1f).clickable(onClick = onClick), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                val titleAction = if (LocalTvMode.current) Modifier else Modifier.tvFocusHighlight().clickable(onClick = onClick)
+                Column(Modifier.weight(1f).then(titleAction), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(video.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Text(video.channelTitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                     VideoMeta(video)
                 }
-                IconButton(onMenu, modifier = Modifier.size(44.dp)) {
+                IconButton(onMenu, modifier = Modifier.size(44.dp).tvFocusHighlight()) {
                     Icon(Icons.Default.MoreVert, stringResource(R.string.more))
                 }
             }
@@ -387,7 +388,7 @@ fun Avatar(channel: Channel?, name: String, modifier: Modifier = Modifier.size(4
 @Composable
 private fun ChannelCard(channel: Channel, expanded: Boolean = false, followLink: ((String) -> Unit)? = null,
                         onClick: (() -> Unit)? = null) {
-    val click = if (onClick == null) Modifier else Modifier.clickable(onClick = onClick)
+    val click = if (onClick == null) Modifier else Modifier.tvFocusHighlight().clickable(onClick = onClick)
     Surface(Modifier.fillMaxWidth(), color = MaterialTheme.colorScheme.primaryContainer, shape = MaterialTheme.shapes.large) {
         Row(click.padding(if (expanded) 22.dp else 16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp),
             verticalAlignment = Alignment.CenterVertically) {
@@ -441,7 +442,7 @@ fun VideoMenu(video: Video, catalog: Catalog, vm: NoorViewModel, close: () -> Un
 
 @Composable
 private fun MenuChoice(@StringRes label: Int, checked: Boolean, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 11.dp, horizontal = 3.dp),
+    Row(Modifier.fillMaxWidth().tvFocusHighlight().clickable(onClick = onClick).padding(vertical = 11.dp, horizontal = 3.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(stringResource(label), modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
         if (checked) Icon(Icons.Default.Check, null, tint = MaterialTheme.colorScheme.primary)
