@@ -18,13 +18,16 @@ data class LibraryState(
     val watchTimeLeft: Long
 )
 
+data class ChannelPreview(val channel: Channel, val videos: List<Video>, val next: String?)
+
 class CatalogRepository(
     private val real: NoorDatabase,
     private val demo: NoorDatabase,
     private val vault: SecretVault,
     val parents: ParentAccess,
     private val api: YoutubeApi,
-    private val now: () -> Long = System::currentTimeMillis
+    private val now: () -> Long = System::currentTimeMillis,
+    private val bundledKey: String = ""
 ) {
     private val syncLock = Mutex()
     private val writes = Mutex()
@@ -40,7 +43,7 @@ class CatalogRepository(
             val time = now()
             val settings = real.settings()
             val active = activeDb(settings)
-            LibraryState(settings, active.catalog(time), real.management(time), vault.contains(API_KEY),
+            LibraryState(settings, active.catalog(time), real.management(time), hasApiKey(),
                 !settings.demo && real.activeChannels().any {
                     val scan = real.scan(it)
                     !scan.started || scan.token != null
@@ -55,7 +58,7 @@ class CatalogRepository(
             val settings = real.settings()
             if (!force && settings.demo) return@withContext
             if (!force && real.setting(SYNC_ATTEMPT).isRecent(time, SYNC_INTERVAL_MS)) return@withContext
-            if (!force && (!vault.contains(API_KEY) || !settings.childDirectedReported || !settings.privacyAccepted)) return@withContext
+            if (!force && (!hasApiKey() || !settings.childDirectedReported || !settings.privacyAccepted)) return@withContext
             val ticket = credentials()
             write {
                 prune()
@@ -137,12 +140,32 @@ class CatalogRepository(
             require(term.length in 1..200)
             val ticket = credentials()
             val result = request(ticket) { api.search(term, kind, page, it) }
-            writes.withLock {
-                parents.requireAccess()
-                if (catalogVersion != ticket.revision) throw NoorFailure(Problem.UNAVAILABLE)
-                result
-            }
+            verifyParentRead(ticket)
+            result
         }
+
+    suspend fun previewVideo(id: String): Video = withContext(Dispatchers.IO) {
+        parents.requireAccess()
+        if (!YoutubeLinks.isVideoId(id)) throw NoorFailure(Problem.INVALID_LINK)
+        val ticket = credentials()
+        val video = request(ticket) { api.videos(listOf(id), it, now()) }
+            .singleOrNull { it.id == id && it.publiclyListed } ?: throw NoorFailure(Problem.UNAVAILABLE)
+        verifyParentRead(ticket)
+        video
+    }
+
+    suspend fun previewChannel(id: String, page: String?): ChannelPreview = withContext(Dispatchers.IO) {
+        parents.requireAccess()
+        if (!YoutubeLinks.isChannelId(id)) throw NoorFailure(Problem.INVALID_LINK)
+        val ticket = credentials()
+        val channel = request(ticket) { api.channels(listOf(id), it, now()) }
+            .singleOrNull { it.id == id } ?: throw NoorFailure(Problem.MISSING)
+        val uploads = request(ticket) { api.uploads(channel.uploads, page, it) }
+        val videos = if (uploads.ids.isEmpty()) emptyList() else request(ticket) { api.videos(uploads.ids, it, now()) }
+        verifyParentRead(ticket)
+        val index = videos.filter { it.channelId == id && it.publiclyListed }.associateBy(Video::id)
+        ChannelPreview(channel, uploads.ids.mapNotNull(index::get), uploads.next?.takeUnless { it == page })
+    }
 
     suspend fun addChannel(input: String) = withContext(Dispatchers.IO) {
         parents.requireAccess()
@@ -218,7 +241,7 @@ class CatalogRepository(
         if (!changed.demo) {
             if (!changed.privacyAccepted) throw NoorFailure(Problem.PRIVACY)
             if (!changed.childDirectedReported) throw NoorFailure(Problem.CHILD_NOTICE)
-            if (!vault.contains(API_KEY)) throw NoorFailure(Problem.KEY_REQUIRED)
+            if (!hasApiKey()) throw NoorFailure(Problem.KEY_REQUIRED)
         }
         if (old.childDirectedReported != changed.childDirectedReported || old.privacyAccepted != changed.privacyAccepted) {
             bumpCatalogVersion()
@@ -238,6 +261,7 @@ class CatalogRepository(
 
     suspend fun deleteKey() = parentWrite {
         vault.write(API_KEY, null)
+        real.set(BUNDLED_KEY_DISABLED, "1")
         real.saveSettings(real.settings().copy(demo = true))
         bumpCatalogVersion()
         real.set(BACKOFF, "0")
@@ -303,6 +327,15 @@ class CatalogRepository(
 
     private fun activeDb(settings: Settings = real.settings()) = if (settings.demo) demo else real
 
+    private suspend fun verifyParentRead(ticket: ApiTicket) = writes.withLock {
+        parents.requireAccess()
+        if (catalogVersion != ticket.revision) throw NoorFailure(Problem.UNAVAILABLE)
+    }
+
+    private fun defaultKey(): String? = bundledKey.takeIf { it.isNotBlank() && real.setting(BUNDLED_KEY_DISABLED) != "1" }
+
+    private fun hasApiKey(): Boolean = vault.contains(API_KEY) || defaultKey() != null
+
     private data class ApiTicket(val key: String, val revision: Long)
     private var catalogVersion = 0L
 
@@ -311,7 +344,8 @@ class CatalogRepository(
         if (!settings.childDirectedReported) throw NoorFailure(Problem.CHILD_NOTICE)
         if (!settings.privacyAccepted) throw NoorFailure(Problem.PRIVACY)
         backoff()?.let { throw it }
-        val raw = vault.read(API_KEY) ?: throw NoorFailure(Problem.KEY_REQUIRED)
+        val raw = vault.read(API_KEY)
+        if (raw == null) return@withLock ApiTicket(defaultKey() ?: throw NoorFailure(Problem.KEY_REQUIRED), catalogVersion)
         try {
             ApiTicket(raw.toString(Charsets.UTF_8), catalogVersion)
         } finally {
@@ -366,6 +400,7 @@ class CatalogRepository(
     }
 
     private companion object {
+        const val BUNDLED_KEY_DISABLED = "bundled_youtube_key_disabled"
         const val API_KEY = "youtube-api-key"
         const val SYNC_ATTEMPT = "sync_attempt"
         const val BACKOFF = "retry_after"

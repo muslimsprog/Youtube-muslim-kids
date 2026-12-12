@@ -95,7 +95,7 @@ fun NoorApp(activity: MainActivity, vm: NoorViewModel) {
                             else -> R.string.app_name
                         },
                         showBack = vm.parentPage || vm.watch != null,
-                        onBack = { if (vm.parentPage) vm.backFromParents() else vm.closeWatch() },
+                        onBack = { activity.onBackPressedDispatcher.onBackPressed() },
                         openSearch = { vm.selectTab(Tab.SEARCH) },
                         openParents = vm::openParents,
                         openPrivacy = { vm.closeWatch(); privacy = true }

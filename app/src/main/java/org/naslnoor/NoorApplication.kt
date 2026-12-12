@@ -22,7 +22,7 @@ class NoorApplication : Application(), SingletonImageLoader.Factory {
         CatalogRepository(real, demo, vault, ParentAccess(vault, real, SystemClock::elapsedRealtime,
             System::currentTimeMillis), YoutubeDataApi(
             country = { runCatching { getSystemService(TelephonyManager::class.java)?.networkCountryIso }.getOrNull() },
-            androidIdentity = ::androidIdentity))
+            androidIdentity = ::androidIdentity), bundledKey = BuildConfig.BUNDLED_YOUTUBE_KEY)
     }
 
     override fun onCreate() {

@@ -33,7 +33,11 @@ class ParentYoutubeSearchTest {
                         searches.add(kind)
                         val id = if (kind == SearchKind.VIDEO) video else channel
                         YoutubeSearchPage(listOf(YoutubeHit(id, "Result", "Channel", "")), null)
-                    }, addVideo = { added.add(it) }, addChannel = { added.add(it) }, preferences = {}, showFamily = {})
+                    }, addVideo = { added.add(it) }, addChannel = { added.add(it) }, preferences = {}, showFamily = {},
+                    loadVideo = { Video(it, channel, "Owner", "Preview title") },
+                    loadChannel = { id, _ -> ChannelPreview(Channel(id, "Channel preview"),
+                        listOf(Video(video, id, "Owner", "Channel upload")), null) },
+                    previewPlayer = { _, modifier -> androidx.compose.foundation.layout.Box(modifier) })
                 }
             }
         }
@@ -43,13 +47,21 @@ class ParentYoutubeSearchTest {
         compose.onNodeWithText(label(R.string.search)).performClick()
         compose.onNodeWithText("Result").assertExists()
         assertTrue(added.isEmpty())
-        compose.onNodeWithText(label(R.string.add_result)).performClick()
+        compose.onNodeWithText("Result").performClick()
+        compose.onNodeWithText("Preview title").assertExists()
+        assertTrue(added.isEmpty())
+        compose.onNodeWithText(label(R.string.add_video)).performClick()
+        compose.runOnIdle { compose.activity.onBackPressedDispatcher.onBackPressed() }
         compose.onNodeWithText(label(R.string.channels)).performClick()
         compose.onNodeWithText("Result").assertDoesNotExist()
         compose.onNodeWithText(label(R.string.search)).performClick()
-        compose.onNodeWithText(label(R.string.add_result)).performClick()
-        assertEquals(listOf(video), added)
+        compose.onNodeWithText("Result").performClick()
+        compose.onNodeWithText("Channel preview").assertExists()
+        compose.onNodeWithText("Channel upload").performClick()
+        compose.onNodeWithText("Preview title").assertExists()
         compose.onNodeWithText(label(R.string.add_channel)).performClick()
+        assertEquals(listOf(video), added)
+        compose.onAllNodesWithText(label(R.string.add_channel)).onLast().performClick()
         assertEquals(listOf(video, channel), added)
         assertEquals(listOf(SearchKind.VIDEO, SearchKind.CHANNEL), searches)
     }

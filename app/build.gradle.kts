@@ -4,6 +4,9 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+val bundledYoutubeKey = providers.environmentVariable("NASL_YOUTUBE_API_KEY").orElse("").get()
+require(bundledYoutubeKey.isEmpty() || bundledYoutubeKey.matches(Regex("[A-Za-z0-9_-]{20,120}")))
+
 android {
     namespace = "org.naslnoor"
     compileSdk = 36
@@ -13,20 +16,25 @@ android {
         applicationId = "org.naslnoor"
         minSdk = 26
         targetSdk = 36
-        versionCode = 5
-        versionName = "1.0.4"
+        versionCode = 6
+        versionName = "1.0.5"
+        buildConfigField("String", "BUNDLED_YOUTUBE_KEY", "\"\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildTypes {
         release {
+            buildConfigField("String", "BUNDLED_YOUTUBE_KEY", "\"$bundledYoutubeKey\"")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
         }
     }
 
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

@@ -77,7 +77,10 @@ fun ParentScreen(activity: MainActivity, vm: NoorViewModel) {
         ParentYoutubeSearch(state, vm.parentBusy, vm.repository::searchForParent,
             addVideo = { vm.addVideo(it) {} }, addChannel = { vm.addChannel(it) {} },
             preferences = { vm.backFromParents(); panel = Panel.SETTINGS },
-            showFamily = { vm.settings({ it.copy(demo = false) }) })
+            showFamily = { vm.settings({ it.copy(demo = false) }) },
+            loadVideo = vm.repository::previewVideo, loadChannel = vm.repository::previewChannel,
+            fullscreen = activity.fullscreen,
+            previewPlayer = { video, size -> ParentPreviewPlayer(activity, video, state.settings.language, size) })
         return
     }
 

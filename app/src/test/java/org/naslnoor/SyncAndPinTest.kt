@@ -159,6 +159,34 @@ class SyncAndPinTest {
         assertTrue(repository.snapshot().catalog.videos.isEmpty())
     }
 
+    @Test fun parentsPreviewPublicUploadsWithoutApprovingThem() = runBlocking {
+        configure()
+        api.available = setOf(api.first, api.second)
+        api.head = listOf(api.first)
+        api.old = listOf(api.second)
+        val channel = repository.previewChannel(api.channelId, null)
+        assertEquals(listOf(api.first), channel.videos.map(Video::id))
+        assertEquals(listOf(api.second), repository.previewChannel(api.channelId, channel.next).videos.map(Video::id))
+        assertEquals(api.first, repository.previewVideo(api.first).id)
+        assertTrue(repository.snapshot().management.channels.isEmpty())
+        assertTrue(repository.snapshot().management.approved.isEmpty())
+        assertNull(repository.currentVideo(api.first))
+        gate.lock()
+        expect(Problem.PIN) { repository.previewVideo(api.first) }
+        expect(Problem.PIN) { repository.previewChannel(api.channelId, null) }
+    }
+
+    @Test fun bundledKeyIsReadyWithoutManualEntryAndCanBeDisabled() = runBlocking {
+        assertTrue(gate.setup("1084", "1084").accepted)
+        val personal = CatalogRepository(real, demo, FakeVault(), gate, api, { now }, bundledKey = "bundled-example-key")
+        assertTrue(personal.snapshot().hasApiKey)
+        personal.setSettings { it.copy(childDirectedReported = true, privacyAccepted = true, demo = false) }
+        assertEquals(api.first, personal.searchForParent("science", SearchKind.VIDEO).hits.single().id)
+        personal.deleteKey()
+        assertFalse(personal.snapshot().hasApiKey)
+        expect(Problem.KEY_REQUIRED) { personal.searchForParent("science", SearchKind.VIDEO) }
+    }
+
     private suspend fun configure() {
         assertTrue(gate.setup("1084", "1084").accepted)
         repository.storeKey("personal-test-key-value")

@@ -1,5 +1,7 @@
 package org.naslnoor.ui
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -22,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.CancellationException
 import org.naslnoor.R
+import org.naslnoor.core.Video
 import org.naslnoor.core.NoorFailure
 import org.naslnoor.core.Problem
 import org.naslnoor.data.*
@@ -34,7 +37,11 @@ internal fun ParentYoutubeSearch(
     state: LibraryState, adding: Boolean,
     search: suspend (String, SearchKind, String?) -> YoutubeSearchPage,
     addVideo: (String) -> Unit, addChannel: (String) -> Unit,
-    preferences: () -> Unit, showFamily: () -> Unit
+    preferences: () -> Unit, showFamily: () -> Unit,
+    loadVideo: suspend (String) -> Video,
+    loadChannel: suspend (String, String?) -> ChannelPreview,
+    fullscreen: Boolean = false,
+    previewPlayer: @Composable (Video, Modifier) -> Unit
 ) {
     var query by remember { mutableStateOf("") }
     var kind by remember { mutableStateOf(SearchKind.VIDEO) }
@@ -45,6 +52,8 @@ internal fun ParentYoutubeSearch(
     var completed by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<Problem?>(null) }
     var confirmChannel by remember { mutableStateOf<YoutubeHit?>(null) }
+    var openedChannel by remember { mutableStateOf<YoutubeHit?>(null) }
+    var openedVideo by remember { mutableStateOf<YoutubeHit?>(null) }
     val keyboard = LocalSoftwareKeyboardController.current
     fun reset() {
         request = null
@@ -91,6 +100,34 @@ internal fun ParentYoutubeSearch(
     val channels = remember(managed.channels) { managed.channels.associate { it.first.id to it.first.enabled } }
     val approved = remember(managed.approved) { managed.approved.mapTo(HashSet()) { it.first } }
     val blocked = remember(managed.blocked) { managed.blocked.mapTo(HashSet()) { it.first } }
+    BackHandler(!fullscreen && (openedVideo != null || openedChannel != null)) {
+        if (openedVideo != null) openedVideo = null else openedChannel = null
+    }
+    val channelHit = openedChannel
+    if (setup == null && (channelHit != null || openedVideo != null)) {
+        Box(Modifier.fillMaxSize()) {
+            if (channelHit != null) key(channelHit.id) {
+                ChannelReview(channelHit.id, loadChannel, visible = openedVideo == null, adding = adding,
+                    status = if (channels[channelHit.id] == true) R.string.result_added else null,
+                    onAdd = { confirmChannel = channelHit },
+                    openVideo = { openedVideo = YoutubeHit(it.id, it.title, it.channelTitle, it.thumbnail) })
+            }
+            openedVideo?.let { hit -> key(hit.id) {
+                VideoReview(hit.id, loadVideo, adding,
+                    status = when (hit.id) { in blocked -> R.string.result_blocked; in approved -> R.string.result_added; else -> null },
+                    addVideo = { addVideo(hit.id) },
+                    addChannel = { video ->
+                        confirmChannel = YoutubeHit(video.channelId, video.channelTitle, "", "")
+                    },
+                    canAddChannel = { channels[it] != true }, player = previewPlayer)
+            } }
+        }
+        confirmChannel?.let { hit ->
+            ConfirmDialog(hit.title, stringResource(R.string.approve_channel_body), stringResource(R.string.add_channel),
+                dismiss = { confirmChannel = null }, confirm = { addChannel(hit.id) })
+        }
+        return
+    }
     LazyColumn(Modifier.fillMaxSize().imePadding(), contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (setup != null) {
@@ -128,29 +165,25 @@ internal fun ParentYoutubeSearch(
                 val status = if (kind == SearchKind.CHANNEL) {
                     when (channels[hit.id]) { true -> R.string.result_added; false -> R.string.disabled; null -> null }
                 } else when (hit.id) { in blocked -> R.string.result_blocked; in approved -> R.string.result_added; else -> null }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp),
+                Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable {
+                    keyboard?.hide()
+                    if (kind == SearchKind.CHANNEL) openedChannel = hit else openedVideo = hit
+                }.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(9.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     if (hit.thumbnail.isNotBlank()) AsyncImage(hit.thumbnail, null, contentScale = ContentScale.Crop,
                         modifier = Modifier.size(if (kind == SearchKind.CHANNEL) 48.dp else 76.dp, 48.dp)
                             .clip(MaterialTheme.shapes.small))
                     Column(Modifier.weight(1f)) {
                         Text(hit.title, style = MaterialTheme.typography.titleSmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                        Text(if (kind == SearchKind.CHANNEL) hit.id else hit.channelTitle,
+                        if (kind == SearchKind.VIDEO) Text(hit.channelTitle,
                             style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     if (status != null) Text(stringResource(status), style = MaterialTheme.typography.labelMedium)
-                    else OutlinedButton(onClick = {
-                        if (kind == SearchKind.CHANNEL) confirmChannel = hit else addVideo(hit.id)
-                    }, enabled = !adding) { Text(stringResource(R.string.add_result)) }
                 }
             }
             next?.let { page -> item {
                 TextButton({ submit(page) }, enabled = request == null) { Text(stringResource(R.string.more_search_results)) }
             } }
         }
-    }
-    confirmChannel?.let { hit ->
-        ConfirmDialog(hit.title, stringResource(R.string.approve_channel_body), stringResource(R.string.add_channel),
-            dismiss = { confirmChannel = null }, confirm = { addChannel(hit.id) })
     }
 }

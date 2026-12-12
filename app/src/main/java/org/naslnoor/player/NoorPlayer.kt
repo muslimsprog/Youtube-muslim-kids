@@ -55,13 +55,11 @@ internal fun YoutubePlayer(
     onError: (Int) -> Unit,
     autoplayBlocked: () -> Unit,
     retry: () -> Unit,
-    openYoutube: () -> Unit,
-    interceptResource: ((WebResourceRequest) -> WebResourceResponse?)? = null,
-    onObservation: (PlaybackObservation) -> Unit = {}
+    openYoutube: (() -> Unit)?,
+    interceptResource: ((WebResourceRequest) -> WebResourceResponse?)? = null
 ) {
     var playback by remember { mutableStateOf(IFramePlayback()) }
     var ref by remember { mutableStateOf<YoutubeWebView?>(null) }
-    var mediaError by remember { mutableStateOf<Int?>(null) }
     val latestSignal by rememberUpdatedState(onSignal)
     val latestError by rememberUpdatedState(onError)
     val latestBlocked by rememberUpdatedState(autoplayBlocked)
@@ -86,8 +84,7 @@ internal fun YoutubePlayer(
                     !WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
                     host.window.decorView.post { latestError(YoutubePlayerError.WEBVIEW_UPDATE) }
                 } else {
-                    configureYoutubeWebView(host, web, watch, language, host.playerFullscreen, interceptResource,
-                        mediaFailure = { mediaError = it }) { message ->
+                    configureYoutubeWebView(host, web, watch, language, host.playerFullscreen, interceptResource) { message ->
                         when (message.optString("event")) {
                             "ready" -> playback = playback.copy(apiReady = true)
                             "sample" -> {
@@ -125,14 +122,11 @@ internal fun YoutubePlayer(
                 TextButton(onClick = retry) {
                     Text(stringResource(R.string.retry))
                 }
-                TextButton(onClick = openYoutube, modifier = Modifier.weight(1f)) {
+                if (openYoutube != null) TextButton(onClick = openYoutube, modifier = Modifier.weight(1f)) {
                     Text(stringResource(R.string.watch_open_youtube))
                 }
             }
         }
-    }
-    LaunchedEffect(playback.apiReady, playback.clockAdvanced, mediaError) {
-        onObservation(PlaybackObservation(playback.clockAdvanced, mediaError))
     }
     LaunchedEffect(watch.request, playback.reportedSelection) {
         if (!playback.reportedSelection) {

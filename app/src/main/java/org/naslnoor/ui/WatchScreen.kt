@@ -27,8 +27,6 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.DefaultLifecycleObserver
-import androidx.lifecycle.LifecycleOwner
 import org.naslnoor.MainActivity
 import org.naslnoor.NoorViewModel
 import org.naslnoor.R
@@ -37,8 +35,6 @@ import org.naslnoor.problemText
 import org.naslnoor.core.Catalog
 import org.naslnoor.core.Video
 import org.naslnoor.player.SamplePlayer
-import org.naslnoor.player.PictureCheck
-import org.naslnoor.player.PlaybackObservation
 import org.naslnoor.player.YoutubePlayer
 import org.naslnoor.player.YoutubePlayerError
 
@@ -47,32 +43,9 @@ fun WatchScreen(activity: MainActivity, vm: NoorViewModel, watch: Watch, catalog
     val video = catalog.find(watch.id) ?: watch.video
     var showDescription by remember(watch.id) { mutableStateOf(false) }
     val related = remember(video, catalog) { video?.let(catalog::related).orEmpty() }
-    var checking by remember(watch.id) { mutableStateOf(false) }
-    var observation by remember(watch.id) { mutableStateOf(PlaybackObservation()) }
-    if (checking) DisposableEffect(activity) {
-        val observer = object : DefaultLifecycleObserver {
-            override fun onPause(owner: LifecycleOwner) { checking = false }
-        }
-        activity.lifecycle.addObserver(observer)
-        onDispose { activity.lifecycle.removeObserver(observer) }
-    }
-    WatchLayout(player = { size ->
-        if (checking) PictureCheck(activity, size) { checking = false; vm.retryWatch() }
-        else PlaybackPanel(activity, vm, watch, video, size) { observation = it }
-    }) {
-        if (checking) LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            item { Text(stringResource(R.string.picture_check_help)) }
-            if (observation.clockAdvanced) item { Text(stringResource(R.string.picture_check_clock)) }
-            observation.mediaError?.let { code -> item {
-                Text(stringResource(R.string.picture_check_network, if (code > 0) "HTTP $code" else "WebView $code"))
-            } }
-        }
-        else WatchDetails(video, related, catalog, vm, onMenu, showDescription, { showDescription = !showDescription },
-            Modifier.fillMaxSize(), checkPicture = if (video?.demo == false && !watch.verifying && !watch.limited &&
-                watch.playerError !in setOf(101, 150)) ({
-                vm.suspendWatchForDialog()
-                checking = true
-            }) else null)
+    WatchLayout(player = { size -> PlaybackPanel(activity, vm, watch, video, size) }) {
+        WatchDetails(video, related, catalog, vm, onMenu, showDescription, { showDescription = !showDescription },
+            Modifier.fillMaxSize())
     }
 }
 
@@ -103,8 +76,7 @@ internal fun WatchLayout(player: @Composable (Modifier) -> Unit, details: @Compo
 }
 
 @Composable
-private fun PlaybackPanel(activity: MainActivity, vm: NoorViewModel, watch: Watch, video: Video?, size: Modifier,
-                          onObservation: (PlaybackObservation) -> Unit) {
+private fun PlaybackPanel(activity: MainActivity, vm: NoorViewModel, watch: Watch, video: Video?, size: Modifier) {
     val validVideo = watch.video
     key(watch.request, validVideo != null) {
         when {
@@ -121,8 +93,7 @@ private fun PlaybackPanel(activity: MainActivity, vm: NoorViewModel, watch: Watc
             validVideo != null -> Column {
                 YoutubePlayer(activity, watch, vm.state?.settings?.language ?: "fa", size,
                     { vm.onSignal(watch.request, it) }, { vm.onPlayerError(watch.request, it) },
-                    { vm.onAutoplayBlocked(watch.request) }, vm::retryWatch, vm::requestExternalWatch,
-                    onObservation = onObservation)
+                    { vm.onAutoplayBlocked(watch.request) }, vm::retryWatch, vm::requestExternalWatch)
                 if (watch.autoplayBlocked) Text(stringResource(R.string.autoplay_blocked), Modifier.padding(8.dp),
                     style = MaterialTheme.typography.bodySmall)
             }
@@ -158,7 +129,7 @@ private fun PlaybackPanel(activity: MainActivity, vm: NoorViewModel, watch: Watc
 }
 
 @Composable
-private fun playerErrorMessage(code: Int): String = when (code) {
+internal fun playerErrorMessage(code: Int): String = when (code) {
     YoutubePlayerError.WEBVIEW_UPDATE -> stringResource(R.string.webview_update)
     YoutubePlayerError.CONNECTION -> stringResource(R.string.watch_player_connection)
     YoutubePlayerError.STARTUP_TIMEOUT -> stringResource(R.string.watch_player_timeout)
@@ -171,14 +142,13 @@ private fun playerErrorMessage(code: Int): String = when (code) {
 @Composable
 private fun WatchDetails(video: Video?, related: List<Video>, catalog: Catalog, vm: NoorViewModel,
                          onMenu: (String) -> Unit, descriptionOpen: Boolean, toggleDescription: () -> Unit,
-                         modifier: Modifier, checkPicture: (() -> Unit)?) {
+                         modifier: Modifier) {
     val channel = catalog.channels.firstOrNull { it.id == video?.channelId }
     val queue = related.map(Video::id)
     LazyColumn(modifier.background(MaterialTheme.colorScheme.surface), contentPadding = PaddingValues(horizontal = 15.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (video != null) item(key = "details") {
             Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                if (checkPicture != null) TextButton(checkPicture) { Text(stringResource(R.string.picture_check)) }
                 Text(video.title, style = MaterialTheme.typography.headlineSmall)
                 VideoMeta(video)
                 Text(stringResource(if (video.demo) R.string.offline_sample else R.string.real_source),
