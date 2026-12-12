@@ -18,7 +18,7 @@ import org.naslnoor.core.NoorFailure
 import org.naslnoor.core.Problem
 import org.naslnoor.core.Video
 import org.naslnoor.core.YoutubeLinks
-import org.naslnoor.data.ChannelPreview
+import org.naslnoor.core.Channel
 import org.naslnoor.player.YoutubePlayer
 import org.naslnoor.problemText
 
@@ -26,7 +26,7 @@ import org.naslnoor.problemText
 internal fun VideoReview(
     id: String, load: suspend (String) -> Video, adding: Boolean, @StringRes status: Int?,
     addVideo: () -> Unit, addChannel: (Video) -> Unit, canAddChannel: (String) -> Boolean,
-    player: @Composable (Video, Modifier) -> Unit
+    addPlaylist: (() -> Unit)? = null, player: @Composable (Video, Modifier) -> Unit
 ) {
     var video by remember(id) { mutableStateOf<Video?>(null) }
     var error by remember(id) { mutableStateOf<Problem?>(null) }
@@ -54,9 +54,13 @@ internal fun VideoReview(
                     if (status == null) Button(addVideo, Modifier.fillMaxWidth(), enabled = !adding) {
                         Text(stringResource(R.string.add_video))
                     } else Text(stringResource(status))
+                    if (adding) LinearProgressIndicator(Modifier.fillMaxWidth())
                     if (canAddChannel(current.channelId)) OutlinedButton(
                         onClick = { addChannel(current) }, modifier = Modifier.fillMaxWidth(), enabled = !adding
                     ) { Text(stringResource(R.string.add_channel)) }
+                    if (addPlaylist != null) OutlinedButton(addPlaylist, Modifier.fillMaxWidth(), enabled = !adding) {
+                        Text(stringResource(R.string.add_youtube_playlist))
+                    }
                 }
             }
             if (current.description.isNotBlank()) item { Text(current.description) }
@@ -64,12 +68,16 @@ internal fun VideoReview(
     }
 }
 
+internal data class ReviewCollection(
+    val title: String, val description: String, val videos: List<Video>, val next: String?, val channel: Channel? = null
+)
+
 @Composable
-internal fun ChannelReview(
-    id: String, load: suspend (String, String?) -> ChannelPreview, visible: Boolean, adding: Boolean,
-    @StringRes status: Int?, onAdd: () -> Unit, openVideo: (Video) -> Unit
+internal fun CollectionReview(
+    load: suspend (String?) -> ReviewCollection, visible: Boolean, adding: Boolean,
+    @StringRes addLabel: Int, @StringRes status: Int?, onAdd: () -> Unit, openVideo: (Video) -> Unit
 ) {
-    var preview by remember { mutableStateOf<ChannelPreview?>(null) }
+    var preview by remember { mutableStateOf<ReviewCollection?>(null) }
     var page by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<Problem?>(null) }
@@ -77,7 +85,7 @@ internal fun ChannelReview(
     LaunchedEffect(loading) {
         if (!loading) return@LaunchedEffect
         reviewRequest({
-            val result = load(id, page)
+            val result = load(page)
             page?.let(fetchedPages::add)
             preview = result.copy(videos = (preview?.videos.orEmpty() + result.videos).distinctBy(Video::id),
                 next = result.next?.takeUnless(fetchedPages::contains))
@@ -89,12 +97,13 @@ internal fun ChannelReview(
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         preview?.let { current ->
             item {
-                Avatar(current.channel, current.channel.title)
-                Text(current.channel.title, style = MaterialTheme.typography.headlineSmall)
-                if (current.channel.description.isNotBlank()) Text(current.channel.description, maxLines = 5)
+                current.channel?.let { Avatar(it, current.title) }
+                Text(current.title, style = MaterialTheme.typography.headlineSmall)
+                if (current.description.isNotBlank()) Text(current.description, maxLines = 5)
                 if (status == null) Button(onAdd, enabled = !adding) {
-                    Text(stringResource(R.string.add_channel))
+                    Text(stringResource(addLabel))
                 } else Text(stringResource(status))
+                if (adding) LinearProgressIndicator(Modifier.fillMaxWidth())
             }
             items(current.videos, key = Video::id) { video ->
                 Column(Modifier.fillMaxWidth().clickable { openVideo(video) }.padding(bottom = 8.dp)) {

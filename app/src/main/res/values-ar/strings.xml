@@ -185,4 +185,8 @@
     <string name="back_to_video">العودة إلى الفيديو</string>
     <string name="picture_check_clock">تقدّم وقت مشغّل YouTube في آخر تشغيل. يمكن التحقق من الصورة بمشاهدة الفيديو.</string>
     <string name="picture_check_network">في آخر تشغيل سجّل WebView فشل طلب وسائط من YouTube ‏(%1$s).</string>
+    <string name="search_youtube_playlist">اسم قائمة التشغيل أو رابطها</string>
+    <string name="add_youtube_playlist">إضافة قائمة التشغيل كاملة</string>
+    <string name="approve_youtube_playlist_body">سيتم فحص كل صفحات القائمة. تُحفظ الفيديوهات القابلة للتشغيل وغير المحظورة في قائمة بالمكتبة.</string>
+    <string name="playlist_imported">حُفظت قائمة التشغيل في المكتبة وتضم %1$d فيديو.</string>
 </resources>

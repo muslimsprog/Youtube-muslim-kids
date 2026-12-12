@@ -185,4 +185,8 @@
     <string name="back_to_video">Return to video</string>
     <string name="picture_check_clock">The YouTube player clock advanced during the last playback. Only viewing the video confirms the picture.</string>
     <string name="picture_check_network">During the last playback, WebView reported a YouTube media request failure (%1$s).</string>
+    <string name="search_youtube_playlist">Playlist name or link</string>
+    <string name="add_youtube_playlist">Add entire playlist</string>
+    <string name="approve_youtube_playlist_body">All playlist pages will be checked. Playable, unblocked videos will be saved as a playlist in the library.</string>
+    <string name="playlist_imported">Playlist saved to the library with %1$d videos.</string>
 </resources>

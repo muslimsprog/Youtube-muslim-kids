@@ -185,4 +185,8 @@
     <string name="back_to_video">Videoya dön</string>
     <string name="picture_check_clock">Son oynatmada YouTube oynatıcısının süresi ilerledi. Görüntüyü videoyu izleyerek kontrol edebilirsiniz.</string>
     <string name="picture_check_network">Son oynatmada WebView bir YouTube medya isteği hatası bildirdi (%1$s).</string>
+    <string name="search_youtube_playlist">Oynatma listesi adı veya bağlantısı</string>
+    <string name="add_youtube_playlist">Oynatma listesinin tamamını ekle</string>
+    <string name="approve_youtube_playlist_body">Listenin tüm sayfaları incelenir. Oynatılabilen ve engellenmemiş videolar, kitaplığa bir liste olarak kaydedilir.</string>
+    <string name="playlist_imported">Oynatma listesi %1$d videoyla kitaplığa kaydedildi.</string>
 </resources>

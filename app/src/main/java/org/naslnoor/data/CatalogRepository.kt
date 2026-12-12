@@ -1,6 +1,8 @@
 package org.naslnoor.data
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
@@ -19,6 +21,8 @@ data class LibraryState(
 )
 
 data class ChannelPreview(val channel: Channel, val videos: List<Video>, val next: String?)
+
+data class PlaylistPreview(val playlist: YoutubePlaylist, val videos: List<Video>, val next: String?)
 
 class CatalogRepository(
     private val real: NoorDatabase,
@@ -139,7 +143,12 @@ class CatalogRepository(
             val term = query.trim()
             require(term.length in 1..200)
             val ticket = credentials()
-            val result = request(ticket) { api.search(term, kind, page, it) }
+            val playlistId = if (kind == SearchKind.PLAYLIST) YoutubeLinks.playlist(term) else null
+            val result = if (playlistId == null) request(ticket) { api.search(term, kind, page, it) }
+            else {
+                val playlist = request(ticket) { api.playlist(playlistId, it) }
+                YoutubeSearchPage(listOfNotNull(playlist?.let { YoutubeHit(it.id, it.title, "", it.thumbnail) }), null)
+            }
             verifyParentRead(ticket)
             result
         }
@@ -149,7 +158,7 @@ class CatalogRepository(
         if (!YoutubeLinks.isVideoId(id)) throw NoorFailure(Problem.INVALID_LINK)
         val ticket = credentials()
         val video = request(ticket) { api.videos(listOf(id), it, now()) }
-            .singleOrNull { it.id == id && it.publiclyListed } ?: throw NoorFailure(Problem.UNAVAILABLE)
+            .singleOrNull { it.id == id } ?: throw NoorFailure(Problem.UNAVAILABLE)
         verifyParentRead(ticket)
         video
     }
@@ -165,6 +174,45 @@ class CatalogRepository(
         verifyParentRead(ticket)
         val index = videos.filter { it.channelId == id && it.publiclyListed }.associateBy(Video::id)
         ChannelPreview(channel, uploads.ids.mapNotNull(index::get), uploads.next?.takeUnless { it == page })
+    }
+
+    suspend fun previewPlaylist(id: String, page: String?): PlaylistPreview = withContext(Dispatchers.IO) {
+        parents.requireAccess()
+        if (!YoutubeLinks.isPlaylistId(id)) throw NoorFailure(Problem.INVALID_LINK)
+        val ticket = credentials()
+        val list = request(ticket) { api.playlist(id, it) } ?: throw NoorFailure(Problem.MISSING)
+        val items = request(ticket) { api.uploads(list.id, page, it) }
+        val videos = if (items.ids.isEmpty()) emptyList() else request(ticket) { api.videos(items.ids, it, now()) }
+        verifyParentRead(ticket)
+        val byId = videos.associateBy(Video::id)
+        PlaylistPreview(list, items.ids.mapNotNull(byId::get), items.next?.takeUnless { it == page })
+    }
+
+    suspend fun importPlaylist(id: String): Int = withContext(Dispatchers.IO) {
+        parents.requireAccess()
+        if (!YoutubeLinks.isPlaylistId(id)) throw NoorFailure(Problem.INVALID_LINK)
+        val ticket = credentials()
+        val list = request(ticket) { api.playlist(id, it) } ?: throw NoorFailure(Problem.MISSING)
+        val seenPages = HashSet<String>()
+        val videos = LinkedHashMap<String, Video>()
+        var page: String? = null
+        do {
+            coroutineContext.ensureActive()
+            parents.requireAccess()
+            val items = request(ticket) { api.uploads(list.id, page, it) }
+            val ids = items.ids.distinct().filterNot(videos::containsKey)
+            if (ids.isNotEmpty()) {
+                val byId = request(ticket) { api.videos(ids, it, now()) }.associateBy(Video::id)
+                ids.forEach { id -> byId[id]?.let { videos[id] = it } }
+            }
+            page = items.next
+            if (page != null && !seenPages.add(page)) throw NoorFailure(Problem.UNAVAILABLE)
+        } while (page != null)
+        coroutineContext.ensureActive()
+        apply(ticket) {
+            parents.requireAccess()
+            real.importYoutubePlaylist(list, videos.values.toList(), now())
+        }
     }
 
     suspend fun addChannel(input: String) = withContext(Dispatchers.IO) {

@@ -79,6 +79,7 @@ fun ParentScreen(activity: MainActivity, vm: NoorViewModel) {
             preferences = { vm.backFromParents(); panel = Panel.SETTINGS },
             showFamily = { vm.settings({ it.copy(demo = false) }) },
             loadVideo = vm.repository::previewVideo, loadChannel = vm.repository::previewChannel,
+            loadPlaylist = vm.repository::previewPlaylist, importPlaylist = vm::importPlaylist,
             fullscreen = activity.fullscreen,
             previewPlayer = { video, size -> ParentPreviewPlayer(activity, video, state.settings.language, size) })
         return

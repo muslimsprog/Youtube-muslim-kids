@@ -37,6 +37,7 @@ class ParentYoutubeSearchTest {
                     loadVideo = { Video(it, channel, "Owner", "Preview title") },
                     loadChannel = { id, _ -> ChannelPreview(Channel(id, "Channel preview"),
                         listOf(Video(video, id, "Owner", "Channel upload")), null) },
+                    loadPlaylist = { _, _ -> error("Unexpected playlist preview") }, importPlaylist = {},
                     previewPlayer = { _, modifier -> androidx.compose.foundation.layout.Box(modifier) })
                 }
             }

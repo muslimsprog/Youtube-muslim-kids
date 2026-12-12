@@ -297,6 +297,10 @@ class NoorViewModel(application: Application) : AndroidViewModel(application) {
         saved()
     }
 
+    fun importPlaylist(id: String) = parentAction {
+        notify(R.string.playlist_imported, repository.importPlaylist(id).toLong())
+    }
+
     fun saveKey(value: String, saved: () -> Unit) = parentAction { repository.storeKey(value); saved(); notify(R.string.saved) }
     fun deleteKey() = parentAction { repository.deleteKey(); notify(R.string.saved) }
     fun enableChannel(id: String, enabled: Boolean) = parentAction {

@@ -187,6 +187,57 @@ class SyncAndPinTest {
         expect(Problem.KEY_REQUIRED) { personal.searchForParent("science", SearchKind.VIDEO) }
     }
 
+    @Test fun importsAllPlaylistPagesInOrderWithoutAddingBlockedItemsOrDuplicates() = runBlocking {
+        configure()
+        api.head = listOf(api.second, api.first)
+        api.old = listOf(api.first, api.third)
+        api.available = setOf(api.first, api.second, api.third)
+        repository.block(api.first)
+        assertEquals(listOf(api.second, api.first), repository.previewPlaylist(api.playlistId, null).videos.map(Video::id))
+        assertTrue(repository.snapshot().management.approved.isEmpty())
+        assertEquals(2, repository.importPlaylist(api.playlistId))
+        assertEquals(2, repository.importPlaylist(api.playlistId))
+        val catalog = repository.snapshot().catalog
+        val imported = catalog.playlists.single { it.id != 1L }
+        assertEquals(listOf(api.second, api.third), catalog.items[imported.id])
+        assertNull(repository.currentVideo(api.first))
+        gate.lock()
+        expect(Problem.PIN) { repository.importPlaylist(api.playlistId) }
+    }
+
+    @Test fun failedPlaylistPageDoesNotCommitPartialApprovals() = runBlocking {
+        configure()
+        api.head = listOf(api.first)
+        api.old = listOf(api.second)
+        api.available = setOf(api.first, api.second)
+        api.failOlderPage = true
+        expect(Problem.OFFLINE) { repository.importPlaylist(api.playlistId) }
+        assertTrue(repository.snapshot().management.approved.isEmpty())
+        assertEquals(listOf(1L), repository.snapshot().catalog.playlists.map(Playlist::id))
+    }
+
+    @Test fun databaseUpgradePreservesAnExistingLocalPlaylist() {
+        val filename = "legacy-playlists.db"
+        val path = context.getDatabasePath(filename)
+        path.parentFile?.mkdirs()
+        try {
+            android.database.sqlite.SQLiteDatabase.openOrCreateDatabase(path, null).use { legacy ->
+                legacy.execSQL("CREATE TABLE playlists (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL)")
+                legacy.execSQL("INSERT INTO playlists(id,name) VALUES(7,'Existing list')")
+                legacy.version = 1
+            }
+            NoorDatabase(context, filename).use { upgraded ->
+                upgraded.readableDatabase.rawQuery("SELECT name,youtube_id FROM playlists WHERE id=7", null).use { rows ->
+                    assertTrue(rows.moveToFirst())
+                    assertEquals("Existing list", rows.getString(0))
+                    assertTrue(rows.isNull(1))
+                }
+            }
+        } finally {
+            context.deleteDatabase(filename)
+        }
+    }
+
     private suspend fun configure() {
         assertTrue(gate.setup("1084", "1084").accepted)
         repository.storeKey("personal-test-key-value")
@@ -237,8 +288,15 @@ private class FakeYoutube : YoutubeApi {
 
     override fun resolve(ref: ChannelRef, key: String, now: Long) = channel(now)
     override fun channels(ids: List<String>, key: String, now: Long) = ids.filter { it == channelId }.map { channel(now) }
-    override fun uploads(playlist: String, page: String?, key: String) =
-        if (page == null) CursorPage(head, if (old.isEmpty()) null else "older") else CursorPage(old, null)
+    val playlistId = "PLtestPlaylistA"
+    override fun playlist(id: String, key: String) =
+        if (id == playlistId) YoutubePlaylist(id, "Imported playlist", "", "") else null
+
+    var failOlderPage = false
+    override fun uploads(playlist: String, page: String?, key: String): CursorPage {
+        if (page != null && failOlderPage) throw NoorFailure(Problem.OFFLINE)
+        return if (page == null) CursorPage(head, if (old.isEmpty()) null else "older") else CursorPage(old, null)
+    }
     override fun videos(ids: List<String>, key: String, now: Long): List<Video> {
         videoRequests++
         fail?.let { throw it }

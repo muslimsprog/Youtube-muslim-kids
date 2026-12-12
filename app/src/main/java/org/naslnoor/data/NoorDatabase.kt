@@ -8,7 +8,7 @@ import android.database.sqlite.SQLiteOpenHelper
 import androidx.core.content.contentValuesOf
 import org.naslnoor.core.*
 
-class NoorDatabase(context: Context, name: String = "nasl-noor.db") : SQLiteOpenHelper(context, name, null, 1) {
+class NoorDatabase(context: Context, name: String = "nasl-noor.db") : SQLiteOpenHelper(context, name, null, 2) {
     init { setWriteAheadLoggingEnabled(true) }
 
     override fun onConfigure(db: SQLiteDatabase) {
@@ -35,7 +35,8 @@ class NoorDatabase(context: Context, name: String = "nasl-noor.db") : SQLiteOpen
             "CREATE TABLE favorites (id TEXT PRIMARY KEY NOT NULL, added_at INTEGER NOT NULL)",
             """CREATE TABLE watch_history (id TEXT PRIMARY KEY NOT NULL, watched_at INTEGER NOT NULL,
                 position REAL NOT NULL, completed INTEGER NOT NULL)""",
-            """CREATE TABLE playlists (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL)""",
+            """CREATE TABLE playlists (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, youtube_id TEXT)""",
+            "CREATE UNIQUE INDEX playlist_youtube ON playlists(youtube_id)",
             """CREATE TABLE playlist_items (playlist_id INTEGER NOT NULL REFERENCES playlists(id) ON DELETE CASCADE,
                 video_id TEXT NOT NULL, added_at INTEGER NOT NULL, PRIMARY KEY(playlist_id, video_id))""",
             "CREATE TABLE app_settings (name TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL)",
@@ -46,7 +47,9 @@ class NoorDatabase(context: Context, name: String = "nasl-noor.db") : SQLiteOpen
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        error("Missing migration from $oldVersion to $newVersion")
+        check(oldVersion == 1 && newVersion == 2)
+        db.execSQL("ALTER TABLE playlists ADD COLUMN youtube_id TEXT")
+        db.execSQL("CREATE UNIQUE INDEX playlist_youtube ON playlists(youtube_id)")
     }
 
     fun catalog(now: Long): Catalog = transaction { db ->
@@ -147,11 +150,13 @@ class NoorDatabase(context: Context, name: String = "nasl-noor.db") : SQLiteOpen
             arrayOf<Any?>(scan.token, if (scan.started) 1 else 0, scan.lastHead, scan.headId, id))
     }
 
-    fun approveVideo(video: Video, now: Long) = transaction { db ->
-        db.insertWithOnConflict("approved_videos", null, contentValuesOf("id" to video.id, "added_at" to now),
+    fun approveVideo(video: Video, now: Long) = transaction { db -> db.approveVideo(video, now) }
+
+    private fun SQLiteDatabase.approveVideo(video: Video, now: Long) {
+        insertWithOnConflict("approved_videos", null, contentValuesOf("id" to video.id, "added_at" to now),
             SQLiteDatabase.CONFLICT_IGNORE)
-        db.cacheVideo(video)
-        db.replace("video_checks", contentValuesOf("id" to video.id, "checked_at" to now))
+        cacheVideo(video)
+        replace("video_checks", contentValuesOf("id" to video.id, "checked_at" to now))
     }
 
     fun removeApproval(id: String) {
@@ -201,6 +206,22 @@ class NoorDatabase(context: Context, name: String = "nasl-noor.db") : SQLiteOpen
 
     fun clearHistory() {
         writableDatabase.delete("watch_history", null, null)
+    }
+
+    fun importYoutubePlaylist(list: YoutubePlaylist, videos: List<Video>, now: Long): Int = transaction { db ->
+        val blocked = db.ids("blocked_videos").toHashSet()
+        val allowed = videos.filterNot { it.id in blocked }
+        if (allowed.isEmpty()) throw NoorFailure(Problem.UNAVAILABLE)
+        val id = db.rows("SELECT id FROM playlists WHERE youtube_id=?", arrayOf(list.id)) { getLong(0) }
+            .singleOrNull() ?: db.insertOrThrow("playlists", null,
+                contentValuesOf("name" to list.title, "youtube_id" to list.id))
+        for (video in allowed) {
+            db.approveVideo(video, now)
+            db.insertWithOnConflict("playlist_items", null,
+                contentValuesOf("playlist_id" to id, "video_id" to video.id, "added_at" to now),
+                SQLiteDatabase.CONFLICT_IGNORE)
+        }
+        allowed.size
     }
 
     fun createPlaylist(name: String): Long =

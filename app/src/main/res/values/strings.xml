@@ -185,4 +185,8 @@
     <string name="back_to_video">بازگشت به ویدئو</string>
     <string name="picture_check_clock">در آخرین پخش، زمان ویدئو در پخش‌کنندهٔ YouTube جلو رفت. نمایش تصویر را می‌توانید با مشاهدهٔ خود ویدئو بررسی کنید.</string>
     <string name="picture_check_network">در آخرین پخش، WebView یک خطای دریافت رسانه از YouTube ثبت کرد (%1$s).</string>
+    <string name="search_youtube_playlist">نام یا لینک پلی‌لیست</string>
+    <string name="add_youtube_playlist">افزودن کل پلی‌لیست</string>
+    <string name="approve_youtube_playlist_body">همهٔ صفحه‌های پلی‌لیست بررسی می‌شوند. ویدیوهای قابل‌پخش و مسدودنشده در یک فهرست پخش در کتابخانه ذخیره می‌شوند.</string>
+    <string name="playlist_imported">پلی‌لیست با %1$d ویدیو در کتابخانه ذخیره شد.</string>
 </resources>

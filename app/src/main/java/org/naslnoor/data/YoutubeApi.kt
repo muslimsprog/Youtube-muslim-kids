@@ -18,18 +18,20 @@ interface YoutubeApi {
     fun search(query: String, kind: SearchKind, page: String?, key: String): YoutubeSearchPage
     fun resolve(ref: ChannelRef, key: String, now: Long): Channel?
     fun channels(ids: List<String>, key: String, now: Long): List<Channel>
+    fun playlist(id: String, key: String): YoutubePlaylist?
     fun uploads(playlist: String, page: String?, key: String): CursorPage
     fun videos(ids: List<String>, key: String, now: Long): List<Video>
 }
 
-enum class SearchKind(val apiType: String) { VIDEO("video"), CHANNEL("channel") }
+enum class SearchKind(val apiType: String) { VIDEO("video"), CHANNEL("channel"), PLAYLIST("playlist") }
 data class YoutubeHit(val id: String, val title: String, val channelTitle: String, val thumbnail: String)
+data class YoutubePlaylist(val id: String, val title: String, val description: String, val thumbnail: String)
 data class YoutubeSearchPage(val hits: List<YoutubeHit>, val next: String?)
 
 internal fun searchParameters(query: String, kind: SearchKind, page: String?): Map<String, String> {
     val parameters = mutableMapOf("part" to "snippet", "q" to query, "type" to kind.apiType,
         "safeSearch" to "strict", "maxResults" to "15",
-        "fields" to "nextPageToken,items(id(kind,videoId,channelId),snippet(title,channelTitle,thumbnails))")
+        "fields" to "nextPageToken,items(id(kind,videoId,channelId,playlistId),snippet(title,channelTitle,thumbnails))")
     if (kind == SearchKind.VIDEO) {
         parameters["videoEmbeddable"] = "true"
         parameters["videoSyndicated"] = "true"
@@ -44,6 +46,7 @@ internal fun parseSearchPage(response: JSONObject, kind: SearchKind): YoutubeSea
         val id = when (kind) {
             SearchKind.VIDEO -> identity.optString("videoId").takeIf(YoutubeLinks::isVideoId)
             SearchKind.CHANNEL -> identity.optString("channelId").takeIf(YoutubeLinks::isChannelId)
+            SearchKind.PLAYLIST -> identity.optString("playlistId").takeIf(YoutubeLinks::isPlaylistId)
         } ?: return@mapNotNull null
         if (identity.optString("kind") != "youtube#${kind.apiType}") return@mapNotNull null
         val snippet = item.optJSONObject("snippet") ?: return@mapNotNull null
@@ -87,6 +90,16 @@ class YoutubeDataApi(
             val title = snippet.optString("title").take(200)
             if (!YoutubeLinks.isChannelId(id) || title.isBlank() || uploads.isNullOrBlank()) return@mapNotNull null
             Channel(id, title, snippet.optString("description").take(5000), thumbnail(snippet, false), uploads, now)
+        }
+
+    override fun playlist(id: String, key: String): YoutubePlaylist? =
+        request("playlists", key, mapOf("part" to "snippet", "id" to id,
+            "fields" to "items(id,snippet(title,description,thumbnails))")).items().singleOrNull()?.let { item ->
+            if (item.optString("id") != id) return@let null
+            val snippet = item.optJSONObject("snippet") ?: return@let null
+            val title = snippet.optString("title").trim().take(300)
+            if (title.isEmpty()) return@let null
+            YoutubePlaylist(id, title, snippet.optString("description").take(5000), thumbnail(snippet, true))
         }
 
     override fun uploads(playlist: String, page: String?, key: String): CursorPage {

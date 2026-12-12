@@ -2,6 +2,8 @@ package org.naslnoor.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -40,6 +42,8 @@ internal fun ParentYoutubeSearch(
     preferences: () -> Unit, showFamily: () -> Unit,
     loadVideo: suspend (String) -> Video,
     loadChannel: suspend (String, String?) -> ChannelPreview,
+    loadPlaylist: suspend (String, String?) -> PlaylistPreview,
+    importPlaylist: (String) -> Unit,
     fullscreen: Boolean = false,
     previewPlayer: @Composable (Video, Modifier) -> Unit
 ) {
@@ -52,7 +56,8 @@ internal fun ParentYoutubeSearch(
     var completed by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<Problem?>(null) }
     var confirmChannel by remember { mutableStateOf<YoutubeHit?>(null) }
-    var openedChannel by remember { mutableStateOf<YoutubeHit?>(null) }
+    var confirmPlaylist by remember { mutableStateOf<YoutubeHit?>(null) }
+    var openedCollection by remember { mutableStateOf<Pair<SearchKind, YoutubeHit>?>(null) }
     var openedVideo by remember { mutableStateOf<YoutubeHit?>(null) }
     val keyboard = LocalSoftwareKeyboardController.current
     fun reset() {
@@ -100,18 +105,28 @@ internal fun ParentYoutubeSearch(
     val channels = remember(managed.channels) { managed.channels.associate { it.first.id to it.first.enabled } }
     val approved = remember(managed.approved) { managed.approved.mapTo(HashSet()) { it.first } }
     val blocked = remember(managed.blocked) { managed.blocked.mapTo(HashSet()) { it.first } }
-    BackHandler(!fullscreen && (openedVideo != null || openedChannel != null)) {
-        if (openedVideo != null) openedVideo = null else openedChannel = null
+    BackHandler(!fullscreen && (openedVideo != null || openedCollection != null)) {
+        if (openedVideo != null) openedVideo = null else openedCollection = null
     }
-    val channelHit = openedChannel
-    if (setup == null && (channelHit != null || openedVideo != null)) {
+    val collection = openedCollection
+    if (setup == null && (collection != null || openedVideo != null)) {
         Box(Modifier.fillMaxSize()) {
-            if (channelHit != null) key(channelHit.id) {
-                ChannelReview(channelHit.id, loadChannel, visible = openedVideo == null, adding = adding,
-                    status = if (channels[channelHit.id] == true) R.string.result_added else null,
-                    onAdd = { confirmChannel = channelHit },
+            collection?.let { (type, hit) -> key(type, hit.id) {
+                val isPlaylist = type == SearchKind.PLAYLIST
+                CollectionReview(load = { page ->
+                    if (isPlaylist) {
+                        val preview = loadPlaylist(hit.id, page)
+                        ReviewCollection(preview.playlist.title, preview.playlist.description, preview.videos, preview.next)
+                    } else {
+                        val preview = loadChannel(hit.id, page)
+                        ReviewCollection(preview.channel.title, preview.channel.description, preview.videos, preview.next, preview.channel)
+                    }
+                }, visible = openedVideo == null, adding = adding,
+                    addLabel = if (isPlaylist) R.string.add_youtube_playlist else R.string.add_channel,
+                    status = if (!isPlaylist && channels[hit.id] == true) R.string.result_added else null,
+                    onAdd = { if (isPlaylist) confirmPlaylist = hit else confirmChannel = hit },
                     openVideo = { openedVideo = YoutubeHit(it.id, it.title, it.channelTitle, it.thumbnail) })
-            }
+            } }
             openedVideo?.let { hit -> key(hit.id) {
                 VideoReview(hit.id, loadVideo, adding,
                     status = when (hit.id) { in blocked -> R.string.result_blocked; in approved -> R.string.result_added; else -> null },
@@ -119,12 +134,20 @@ internal fun ParentYoutubeSearch(
                     addChannel = { video ->
                         confirmChannel = YoutubeHit(video.channelId, video.channelTitle, "", "")
                     },
-                    canAddChannel = { channels[it] != true }, player = previewPlayer)
+                    canAddChannel = { channels[it] != true },
+                    addPlaylist = collection?.takeIf { it.first == SearchKind.PLAYLIST }?.second?.let { playlist ->
+                        { confirmPlaylist = playlist }
+                    }, player = previewPlayer)
             } }
         }
         confirmChannel?.let { hit ->
             ConfirmDialog(hit.title, stringResource(R.string.approve_channel_body), stringResource(R.string.add_channel),
                 dismiss = { confirmChannel = null }, confirm = { addChannel(hit.id) })
+        }
+        confirmPlaylist?.let { hit ->
+            ConfirmDialog(hit.title, stringResource(R.string.approve_youtube_playlist_body),
+                stringResource(R.string.add_youtube_playlist),
+                dismiss = { confirmPlaylist = null }, confirm = { importPlaylist(hit.id) })
         }
         return
     }
@@ -137,14 +160,22 @@ internal fun ParentYoutubeSearch(
             }
         } else {
             item {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (type in SearchKind.entries) {
                         FilterChip(kind == type, onClick = { if (kind != type) { reset(); kind = type } },
-                            label = { Text(stringResource(if (type == SearchKind.VIDEO) R.string.video_list else R.string.channels)) })
+                            label = { Text(stringResource(when (type) {
+                                SearchKind.VIDEO -> R.string.video_list
+                                SearchKind.CHANNEL -> R.string.channels
+                                SearchKind.PLAYLIST -> R.string.playlists
+                            })) })
                     }
                 }
                 OutlinedTextField(query, { reset(); query = it.take(200) }, singleLine = true,
-                    label = { Text(stringResource(if (kind == SearchKind.VIDEO) R.string.search_video_title else R.string.search_channel_name)) },
+                    label = { Text(stringResource(when (kind) {
+                        SearchKind.VIDEO -> R.string.search_video_title
+                        SearchKind.CHANNEL -> R.string.search_channel_name
+                        SearchKind.PLAYLIST -> R.string.search_youtube_playlist
+                    })) },
                     modifier = Modifier.fillMaxWidth().testTag("youtube-search-query"),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { submit() }))
@@ -164,10 +195,12 @@ internal fun ParentYoutubeSearch(
             items(hits, key = YoutubeHit::id) { hit ->
                 val status = if (kind == SearchKind.CHANNEL) {
                     when (channels[hit.id]) { true -> R.string.result_added; false -> R.string.disabled; null -> null }
-                } else when (hit.id) { in blocked -> R.string.result_blocked; in approved -> R.string.result_added; else -> null }
+                } else if (kind == SearchKind.VIDEO) {
+                    when (hit.id) { in blocked -> R.string.result_blocked; in approved -> R.string.result_added; else -> null }
+                } else null
                 Row(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).clickable {
                     keyboard?.hide()
-                    if (kind == SearchKind.CHANNEL) openedChannel = hit else openedVideo = hit
+                    if (kind == SearchKind.VIDEO) openedVideo = hit else openedCollection = kind to hit
                 }.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(9.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     if (hit.thumbnail.isNotBlank()) AsyncImage(hit.thumbnail, null, contentScale = ContentScale.Crop,
@@ -175,7 +208,7 @@ internal fun ParentYoutubeSearch(
                             .clip(MaterialTheme.shapes.small))
                     Column(Modifier.weight(1f)) {
                         Text(hit.title, style = MaterialTheme.typography.titleSmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                        if (kind == SearchKind.VIDEO) Text(hit.channelTitle,
+                        if (hit.channelTitle.isNotBlank()) Text(hit.channelTitle,
                             style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     if (status != null) Text(stringResource(status), style = MaterialTheme.typography.labelMedium)

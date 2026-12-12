@@ -185,4 +185,8 @@
     <string name="back_to_video">گەڕانەوە بۆ ڤیدیۆ</string>
     <string name="picture_check_clock">لە کۆتا پەخشدا کاتی پەخشکەری YouTube پێش کەوت. بە بینینی ڤیدیۆکە وێنەکە بپشکنە.</string>
     <string name="picture_check_network">لە کۆتا پەخشدا WebView هەڵەیەکی وەرگرتنی میدیای YouTube تۆمار کرد (%1$s).</string>
+    <string name="search_youtube_playlist">ناو یان بەستەری لیستی پەخش</string>
+    <string name="add_youtube_playlist">زیادکردنی تەواوی لیستی پەخش</string>
+    <string name="approve_youtube_playlist_body">هەموو پەڕەکانی لیست پشکنین دەکرێن. ڤیدیۆ پەخشکراو و بلۆکنەکراوەکان لە لیستێکدا لە کتێبخانە هەڵدەگیرێن.</string>
+    <string name="playlist_imported">لیستی پەخش بە %1$d ڤیدیۆ لە کتێبخانە هەڵگیرا.</string>
 </resources>

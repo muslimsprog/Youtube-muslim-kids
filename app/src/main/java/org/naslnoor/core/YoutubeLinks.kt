@@ -12,6 +12,7 @@ sealed interface ChannelRef {
 
 object YoutubeLinks {
     private val videoId = Regex("[A-Za-z0-9_-]{11}")
+    private val playlistId = Regex("[A-Za-z0-9_-]{10,150}")
     private val channelId = Regex("UC[A-Za-z0-9_-]{22}")
     private val handle = Regex("[\\p{L}\\p{M}\\p{N}_.·-]{1,100}")
     private val user = Regex("[A-Za-z0-9_-]{1,100}")
@@ -21,6 +22,18 @@ object YoutubeLinks {
 
     fun isVideoId(value: String) = videoId.matches(value)
     fun isChannelId(value: String) = channelId.matches(value)
+
+    fun isPlaylistId(value: String) = playlistId.matches(value)
+
+    fun playlist(input: String): String? {
+        val url = uri(input.trim()) ?: return null
+        if (url.host.lowercase(Locale.ROOT) !in youtubeHosts + "youtu.be") return null
+        val ids = url.rawQuery.orEmpty().split('&').mapNotNull {
+            val pair = it.split('=', limit = 2)
+            if (pair.size == 2 && decode(pair[0]) == "list") decode(pair[1]) else null
+        }
+        return ids.singleOrNull()?.takeIf(::isPlaylistId)
+    }
 
     fun video(input: String): String? {
         val full = input.trim()
