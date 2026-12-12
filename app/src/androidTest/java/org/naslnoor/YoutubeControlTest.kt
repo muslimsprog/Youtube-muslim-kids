@@ -4,6 +4,8 @@ import android.content.pm.ActivityInfo
 import android.graphics.Rect
 import android.graphics.Color
 import android.os.SystemClock
+import android.view.InputDevice
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
@@ -32,6 +34,9 @@ import org.naslnoor.player.YoutubePlayer
 import org.naslnoor.player.YoutubeWebView
 import org.naslnoor.ui.WatchLayout
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import org.json.JSONObject
 
 @RunWith(AndroidJUnit4::class)
 class YoutubeControlTest {
@@ -43,36 +48,121 @@ class YoutubeControlTest {
                 MaterialTheme { WatchLayout(player = { PictureCheck(activity, it) {} }) { Box(Modifier) } }
             }
         }
-        val ui = InstrumentationRegistry.getInstrumentation().uiAutomation
-        val deadline = SystemClock.elapsedRealtime() + 30_000
-        var first: Int? = null
-        while (SystemClock.elapsedRealtime() < deadline) {
-            var web: WebView? = null
-            compose.activityRule.scenario.onActivity {
-                val root = it.findViewById<ViewGroup>(android.R.id.content)
-                web = (0 until root.childCount).firstNotNullOfOrNull { index -> root.getChildAt(index) as? WebView }
+        // setContent schedules a recomposition on the Compose rule's frame clock.
+        // Finish it before polling the Android window outside the Compose test APIs.
+        compose.waitForIdle()
+        var attached: WebView? = null
+        compose.waitUntil(60_000) {
+            compose.activityRule.scenario.onActivity { activity ->
+                val root = activity.findViewById<ViewGroup>(android.R.id.content)
+                attached = (0 until root.childCount).map { root.getChildAt(it) }.filterIsInstance<WebView>()
+                    .singleOrNull { it.isShown && it.hasWindowFocus() && it.width > 0 && it.height > 0 }
             }
-            web?.let { view ->
-                val rect = boundsOf(view)
-                val shot = ui.takeScreenshot() ?: return@let
-                val center = try {
-                    val y = rect.centerY()
-                    if (y !in 0 until shot.height) null else {
-                        val points = (rect.left.coerceAtLeast(0) until rect.right.coerceAtMost(shot.width) step 2).filter { x ->
-                            val color = shot.getPixel(x, y)
-                            Color.red(color) > 185 && Color.green(color) > 155 && Color.blue(color) < 95
+            attached != null
+        }
+        val view = checkNotNull(attached)
+        val viewport = boundsOf(view)
+        android.util.Log.i("NoorPictureTest", "Attached ${WebView.getCurrentWebViewPackage()?.versionName} at $viewport")
+        // Inspect only the bundled offline document. Some WebViews require a tap on a video with sound.
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.runOnMainSync {
+            check(view.settings.blockNetworkLoads)
+            view.settings.javaScriptEnabled = true
+            if (InstrumentationRegistry.getArguments().getString("pictureLayer") == "hardware") {
+                view.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+            }
+        }
+        var sentPlay = false
+        val ui = InstrumentationRegistry.getInstrumentation().uiAutomation
+        val deadline = SystemClock.elapsedRealtime() + 60_000
+        var first: Int? = null
+        var last: Int? = null
+        while (SystemClock.elapsedRealtime() < deadline) {
+            val rect = boundsOf(view)
+            if (!sentPlay && first == null) {
+                val state = localVideoState(view)
+                if (state != null) {
+                    check(state.optInt("error") == 0) { "Bundled media error: $state" }
+                    if (state.optBoolean("paused")) {
+                        android.util.Log.i("NoorPictureTest", "Tapping local player: $state")
+                        val now = SystemClock.uptimeMillis()
+                        for (action in intArrayOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
+                            val event = MotionEvent.obtain(now, SystemClock.uptimeMillis(), action,
+                                rect.exactCenterX(), rect.exactCenterY(), 0)
+                            event.source = InputDevice.SOURCE_TOUCHSCREEN
+                            try { ui.injectInputEvent(event, true) } finally { event.recycle() }
                         }
-                        points.takeIf { it.size >= 5 }?.average()?.toInt()
+                        sentPlay = true
                     }
-                } finally { shot.recycle() }
+                }
+            }
+            ui.takeScreenshot()?.let { shot ->
+                val center = try { squareCenter(shot, rect) } finally { shot.recycle() }
                 if (center != null) {
                     if (first == null) first = center
-                    if (center - first!! > rect.width() / 10) return
+                    last = center
+                    if (kotlin.math.abs(center - first!!) > rect.width() / 10) {
+                        android.util.Log.i("NoorPictureTest", "Yellow square moved from x=$first to x=$center")
+                        return
+                    }
                 }
             }
             SystemClock.sleep(150)
         }
-        throw AssertionError("Did not see the yellow square advance across the physical WebView on screen")
+        throw AssertionError("No yellow-square motion in $viewport (first=$first, last=$last, media=${localVideoState(view)})")
+    }
+
+    // Older WebViews use different control and letterbox insets. Examine the whole visible viewport.
+    private fun squareCenter(shot: android.graphics.Bitmap, bounds: Rect): Int? {
+        val crop = Rect(bounds)
+        if (!crop.intersect(0, 0, shot.width, shot.height)) return null
+        val width = crop.width()
+        val pixels = IntArray(width * crop.height())
+        shot.getPixels(pixels, 0, width, crop.left, crop.top, width, crop.height())
+        var total = 0
+        var count = 0
+        for (y in 0 until crop.height() step 3) for (x in 0 until width step 3) {
+            val color = pixels[y * width + x]
+            if (Color.red(color) > 185 && Color.green(color) > 155 && Color.blue(color) < 95) {
+                total += x
+                count++
+            }
+        }
+        return if (count >= 15) crop.left + total / count else null
+    }
+
+    private fun localVideoState(view: WebView): JSONObject? {
+        val latch = CountDownLatch(1)
+        var state: JSONObject? = null
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            view.evaluateJavascript("""(function() {
+                if (location.pathname !== '/picture-check') return null;
+                var v = document.querySelector('video');
+                if (!v) return null;
+                // Repeat our five-second fixture so a slow screenshot can still observe motion.
+                v.loop = true;
+                var decodedSquare = null;
+                if (v.readyState >= 2 && v.videoWidth) try {
+                    var c = document.createElement('canvas');
+                    c.width = 80; c.height = 45;
+                    var ctx = c.getContext('2d');
+                    ctx.drawImage(v, 0, 0, 80, 45);
+                    var pixels = ctx.getImageData(0, 22, 80, 1).data;
+                    for (var x = 0; x < 80; x++) {
+                        if (pixels[x*4] > 185 && pixels[x*4+1] > 155 && pixels[x*4+2] < 95) {
+                            decodedSquare = x; break;
+                        }
+                    }
+                } catch (_) {}
+                return {paused:v.paused, time:v.currentTime, ready:v.readyState, width:v.videoWidth,
+                    decodedSquare:decodedSquare, error:v.error ? v.error.code : 0};
+            })()""") {
+                state = runCatching { JSONObject(it) }.getOrNull()
+                latch.countDown()
+            }
+        }
+        latch.await(3, TimeUnit.SECONDS)
+        return state
     }
 
     @OptIn(ExperimentalTestApi::class)
